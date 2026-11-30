@@ -132,7 +132,7 @@ public class ProjectFundQueryServiceImpl implements ProjectFundQueryService {
 
         List<String> finalCodes;
         if (scopeCodes == null) {
-            // scopeCodes == null 表示 DATA_SCOPE_ALL，全量放行
+            // scopeCodes == null 表示 DATA_SCOPE_ALL，全量放行；requestCodes 为空表示不限区划，交给 SQL 跳过过滤
             finalCodes = requestCodes;
         } else if (scopeCodes.isEmpty()) {
             // 用户未绑定区划，返回不可能匹配的编码，保证查不到数据
@@ -142,10 +142,10 @@ public class ProjectFundQueryServiceImpl implements ProjectFundQueryService {
         } else {
             Set<String> scopeSet = new HashSet<>(scopeCodes);
             finalCodes = requestCodes.stream().filter(scopeSet::contains).toList();
-        }
-        // empty list 不是"不过滤"，而是"交集为空没有权限可看" → 用占位码让 IN 匹配 0 行
-        if (finalCodes != null && finalCodes.isEmpty()) {
-            finalCodes = List.of(Constants.DATA_SCOPE_NO_MATCH_CODE);
+            // 区划求交为空 → 没有权限可看，用占位码让 IN 匹配 0 行
+            if (finalCodes.isEmpty()) {
+                finalCodes = List.of(Constants.DATA_SCOPE_NO_MATCH_CODE);
+            }
         }
         p.setRegionCodes(finalCodes);
         return p;
