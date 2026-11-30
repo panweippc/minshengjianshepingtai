@@ -627,6 +627,7 @@
                 class="decl-amount"
               />
               <el-tag v-if="item.detailIds?.length" size="small" type="info">已选明细 {{ item.detailIds.length }} 条</el-tag>
+              <el-button link type="primary" size="small" @click="openDetailPicker(idx)">选明细</el-button>
               <el-button link type="danger" size="small" :icon="Delete" @click="removeApprovalDecl(idx)" />
             </div>
           </div>
@@ -760,9 +761,61 @@
         <el-button @click="pickDialog.visible = false">取消</el-button>
         <el-button
           type="primary"
+          :loading="pickDialog.loading"
           :disabled="pickDialog.selected.length === 0"
           @click="confirmAddPickedDecls"
         >确认添加（{{ pickDialog.selected.length }}）</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- ========== 选明细弹窗（在关联申报单卡片上点"选明细"按钮用） ========== -->
+    <el-dialog
+      v-model="detailPickDialog.visible"
+      title="调整关联明细"
+      width="780px"
+      :close-on-click-modal="false"
+      destroy-on-close
+      append-to-body
+    >
+      <div v-if="detailPickDialog.loading" style="padding:20px;text-align:center;color:#909399">正在加载明细...</div>
+      <template v-else>
+        <div class="detail-pick-head">
+          申报单：{{ detailPickDialog.rowRef?.businessCode || '' }}
+          <span style="margin-left:8px;color:#909399">— {{ detailPickDialog.rowRef?.title || '' }}</span>
+          <el-button link type="primary" size="small" style="margin-left:auto" @click="detailPickCheckAll">全选</el-button>
+          <el-button link type="danger" size="small" @click="detailPickClearAll">清空</el-button>
+        </div>
+        <el-table
+          ref="detailPickTableRef"
+          :data="detailPickDialog.allDetails"
+          height="360"
+          row-key="_pickKey"
+          @selection-change="(rows: any[]) => { detailPickDialog.pickedIds = rows.map((r: any) => String(r._pickKey)) }"
+        >
+          <el-table-column type="selection" width="45" />
+          <el-table-column label="类型" width="90" align="center">
+            <template #default="{ row }">
+              <el-tag size="small" :type="row._pickKind === 'household' ? 'primary' : 'success'">
+                {{ row._pickKind === 'household' ? '农户' : '公建' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="名称 / 户主" min-width="180">
+            <template #default="{ row }">{{ row._pickName }}</template>
+          </el-table-column>
+          <el-table-column label="所属村组" prop="snapshotRegionName" min-width="140" show-overflow-tooltip />
+          <el-table-column label="金额(元)" width="120" align="right">
+            <template #default="{ row }">¥ {{ formatAmount(row.amount) }}</template>
+          </el-table-column>
+        </el-table>
+        <div class="pick-selected-hint" style="margin-top:8px">
+          当前已选 {{ detailPickDialog.pickedIds.length }} / {{ detailPickDialog.allDetails.length }} 条
+          <span v-if="detailPickDialog.allDetails.length === 0" style="color:#f56c6c">该申报单下暂无已通过的明细</span>
+        </div>
+      </template>
+      <template #footer>
+        <el-button @click="detailPickDialog.visible = false">取消</el-button>
+        <el-button type="primary" :disabled="detailPickDialog.loading" @click="confirmDetailPick">确认保存</el-button>
       </template>
     </el-dialog>
   </div>
@@ -1325,6 +1378,99 @@ function removeApprovalDecl(idx: number) {
   approvalDialog.declarationRows.splice(idx, 1)
 }
 
+// ========== 明细选择弹窗（在已选申报单卡片上"选明细"按钮） ==========
+const detailPickDialog = reactive({
+  visible: false,
+  loading: false,
+  /** 当前正在编辑的卡片行索引 */
+  rowIdx: -1,
+  /** 当前卡片的完整引用（仅显示用） */
+  rowRef: null as ApprovalRowRef | null,
+  /** 该申报单下所有已通过明细（flat，带 _pickKey/_pickKind/_pickName 辅助字段） */
+  allDetails: [] as any[],
+  /** 当前勾中的明细 key 集合 */
+  pickedIds: [] as string[],
+  /** 临时保存上一次勾选的明细 key → 用于切换时 setSelection */
+  _pickTableRef: null as any
+})
+
+const detailPickTableRef = ref<any>(null)
+
+async function openDetailPicker(idx: number) {
+  const rowRef = approvalDialog.declarationRows[idx]
+  if (!rowRef?.id) { ElMessage.warning('申报单 ID 缺失，无法选明细'); return }
+  detailPickDialog.rowIdx = idx
+  detailPickDialog.rowRef = rowRef
+  detailPickDialog.loading = true
+  detailPickDialog.visible = true
+  try {
+    const res: any = await getDeclarationDetail(rowRef.id)
+    const d = res?.data
+    const households: any[] = (d?.households || []).filter((h) => h.auditStatus === 'approved')
+    const facilities: any[] = (d?.facilities || []).filter((f) => f.auditStatus === 'approved')
+    detailPickDialog.allDetails = [
+      ...households.map((h) => ({
+        ...h,
+        _pickKey: 'h-' + h.id,
+        _pickKind: 'household',
+        _pickName: h.snapshotHeadName || `农户#${h.id}`
+      })),
+      ...facilities.map((f) => ({
+        ...f,
+        _pickKey: 'f-' + f.id,
+        _pickKind: 'public_facility',
+        _pickName: f.snapshotFacilityName || `公建#${f.id}`
+      }))
+    ]
+    // 初始勾选 = 已保存的 detailIds 全部匹配上
+    const existingKeys = new Set((rowRef.detailIds || []).map((did) => {
+      const hitHousehold = households.find((h) => String(h.id) === String(did))
+      if (hitHousehold) return 'h-' + hitHousehold.id
+      const hitFacility = facilities.find((f) => String(f.id) === String(did))
+      if (hitFacility) return 'f-' + hitFacility.id
+      return null
+    }).filter((k): k is string => !!k))
+    detailPickDialog.pickedIds = [...existingKeys]
+    nextTick(() => {
+      const t = detailPickTableRef.value
+      if (t) {
+        t.clearSelection()
+        detailPickDialog.allDetails.forEach((r: any) => {
+          if (existingKeys.has(r._pickKey)) t.toggleRowSelection(r, true)
+        })
+      }
+    })
+  } catch {
+    ElMessage.error('加载明细失败，请重试')
+    detailPickDialog.visible = false
+  } finally {
+    detailPickDialog.loading = false
+  }
+}
+
+function detailPickCheckAll() {
+  const t = detailPickTableRef.value
+  if (t) {
+    t.clearSelection()
+    detailPickDialog.allDetails.forEach((r: any) => t.toggleRowSelection(r, true))
+  }
+}
+function detailPickClearAll() {
+  const t = detailPickTableRef.value
+  if (t) t.clearSelection()
+}
+
+function confirmDetailPick() {
+  const rowRef = detailPickDialog.rowRef
+  if (!rowRef) { detailPickDialog.visible = false; return }
+  const pickedDetailIds = detailPickDialog.allDetails
+    .filter((r: any) => detailPickDialog.pickedIds.includes(r._pickKey))
+    .map((r: any) => String(r.id))
+  rowRef.detailIds = pickedDetailIds
+  detailPickDialog.visible = false
+  ElMessage.success(`已更新：${pickedDetailIds.length} 条明细`)
+}
+
 // ========== 选单弹窗（从已通过的申报单里选关联申报单） ==========
 const pickTableRef = ref<any>(null)
 /** 乡镇下拉选项（懒加载） */
@@ -1402,24 +1548,49 @@ function onPickSelectionChange(rows: DeclarationVO[]) {
   pickDialog.selected = rows
 }
 
-/** 确认添加：把选单弹窗里勾选的行（再次过滤已存在）塞进关联列表 */
-function confirmAddPickedDecls() {
+/** 确认添加：把选单弹窗里勾选的行（再次过滤已存在）塞进关联列表；每个父申报单默认带上所有已通过明细 */
+async function confirmAddPickedDecls() {
   const existedIds = new Set(approvalDialog.declarationRows.map((r) => String(r.id)))
   const toAdd = pickDialog.selected.filter((s) => !existedIds.has(String(s.id)))
   if (toAdd.length === 0) {
     ElMessage.warning('所选申报单都已在关联列表中，无新增')
     return
   }
-  toAdd.forEach((s) => {
-    approvalDialog.declarationRows.push({
-      id: String(s.id),
-      businessCode: s.businessCode || '',
-      title: s.title || '',
-      amount: typeof s.amount === 'number' ? s.amount : null
+
+  // 并行拉每个父申报单的明细，把 auditStatus='approved' 的明细默认带上
+  pickDialog.loading = true
+  try {
+    const detailResults = await Promise.allSettled(
+      toAdd.map((s) => getDeclarationDetail(s.id))
+    )
+    let okCount = 0
+    toAdd.forEach((s, idx) => {
+      let detailIds: string[] = []
+      const r: any = detailResults[idx]
+      if (r.status === 'fulfilled' && r.value?.data) {
+        const d = r.value.data
+        const households: any[] = (d.households || []).filter((h) => h.auditStatus === 'approved')
+        const facilities: any[] = (d.facilities || []).filter((f) => f.auditStatus === 'approved')
+        detailIds = [...households.map((h) => String(h.id)), ...facilities.map((f) => String(f.id))]
+      }
+      // 兜底：如果后端拉 detail 失败，至少给一个空数组（后续用户可手动"选明细"）
+      approvalDialog.declarationRows.push({
+        id: String(s.id),
+        businessCode: s.businessCode || '',
+        title: s.title || '',
+        amount: typeof s.amount === 'number' ? s.amount : null,
+        detailIds
+      })
+      okCount++
     })
-  })
-  ElMessage.success(`已添加 ${toAdd.length} 条关联申报单`)
-  pickDialog.visible = false
+    ElMessage.success(`已添加 ${okCount} 条关联申报单（默认带上各单下所有已通过明细，可点卡片上的"选明细"调整）`)
+    pickDialog.visible = false
+  } catch {
+    ElMessage.error('拉取明细失败，请重试')
+  } finally {
+    pickDialog.loading = false
+  }
+
   // 自动带出所属乡镇（仅当当前未设置、或只有一条时；多条且冲突不强行覆盖）
   const existingTown = approvalDialog.form.townCode
   const newTowns = new Set(toAdd.map((s) => s.townCode).filter(Boolean))
