@@ -62,8 +62,12 @@ public class ProjectFund implements Serializable {
     private String createBy;
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
-    @Schema(description = "登记时间")
+    @Schema(description = "登记时间（业务发生时间，由页面填写，仅精确到日期）")
     private LocalDateTime createTime;
+
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    @Schema(description = "入库时间（真正落库时间，用于归档只读判定，精确到秒）")
+    private LocalDateTime insertTime;
 
     @TableLogic
     @Schema(description = "逻辑删除：0否 1是")
@@ -73,4 +77,12 @@ public class ProjectFund implements Serializable {
     @TableField(exist = false)
     @Schema(description = "资金凭证附件")
     private List<ProjectFundAttachment> attachments;
+
+    /**
+     * 是否允许编辑（非数据库字段，查询时按归档时间计算）
+     * 项目归档后，归档时间之前产生的资金流水只读；归档之后新增的流水仍可编辑
+     */
+    @TableField(exist = false)
+    @Schema(description = "是否允许编辑：项目归档后，归档前的资金流水不可修改")
+    private Boolean editable;
 }

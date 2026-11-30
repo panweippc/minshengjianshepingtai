@@ -210,7 +210,13 @@
               </el-table-column>
               <el-table-column label="操作" width="90" align="center" fixed="right">
                 <template #default="{ row }">
-                  <el-button link type="primary" @click="editRecord(row)">编辑</el-button>
+                  <el-button
+                    link
+                    type="primary"
+                    :disabled="row.editable === false"
+                    :title="row.editable === false ? '项目已归档，归档前的资金流水不可修改' : ''"
+                    @click="editRecord(row)"
+                  >编辑</el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -637,7 +643,13 @@
               </el-table-column>
               <el-table-column label="操作" width="90" align="center" fixed="right">
                 <template #default="{ row }">
-                  <el-button link type="primary" @click="editRecord(row)">编辑</el-button>
+                  <el-button
+                    link
+                    type="primary"
+                    :disabled="row.editable === false"
+                    :title="row.editable === false ? '项目已归档，归档前的资金流水不可修改' : ''"
+                    @click="editRecord(row)"
+                  >编辑</el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -949,7 +961,13 @@
               </el-table-column>
               <el-table-column label="操作" width="90" align="center" fixed="right">
                 <template #default="{ row }">
-                  <el-button link type="primary" @click="editRecord(row)">编辑</el-button>
+                  <el-button
+                    link
+                    type="primary"
+                    :disabled="row.editable === false"
+                    :title="row.editable === false ? '项目已归档，归档前的资金流水不可修改' : ''"
+                    @click="editRecord(row)"
+                  >编辑</el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -2062,6 +2080,11 @@ const openForm = (row: DisplayRow) => {
 
 /** 编辑资金流水：回填表单，金额上限 = 上级可用额度 + 原金额（允许在原金额基础上增加） */
 const editRecord = (record: FundRecordVO) => {
+  // 归档只读：项目归档后，归档时间之前产生的资金流水不允许修改
+  if (record.editable === false) {
+    ElMessage.warning('项目已归档，归档前的资金流水不可修改')
+    return
+  }
   // 找到所属的节点 row：records 是 openDetail 时按 nodeType/nodeId 查询出来挂在 viewRow.records 上的
   const nodeRow = viewRow.value as DisplayRow | null
   if (!nodeRow) {

@@ -20,6 +20,7 @@ import com.msjs.project.entity.ProjectApproval;
 import com.msjs.project.entity.ProjectApprovalAttachment;
 import com.msjs.project.entity.ProjectApprovalDeclare;
 import com.msjs.project.entity.ProjectApprovalDetail;
+import com.msjs.project.entity.ProjectArchive;
 import com.msjs.project.entity.ProjectFund;
 import com.msjs.project.entity.ProjectFundAttachment;
 import com.msjs.project.entity.SysRegion;
@@ -33,6 +34,7 @@ import com.msjs.project.mapper.ProjectApprovalAttachmentMapper;
 import com.msjs.project.mapper.ProjectApprovalDeclareMapper;
 import com.msjs.project.mapper.ProjectApprovalDetailMapper;
 import com.msjs.project.mapper.ProjectApprovalMapper;
+import com.msjs.project.mapper.ProjectArchiveMapper;
 import com.msjs.project.mapper.ProjectFundAttachmentMapper;
 import com.msjs.project.mapper.ProjectFundMapper;
 import com.msjs.project.mapper.SysRegionMapper;
@@ -77,6 +79,7 @@ public class ProjectFundServiceImpl implements ProjectFundService {
     private final DeclarationMapper declarationMapper;
     private final DeclarationPublicFacilityMapper declarationPublicFacilityMapper;
     private final SysRegionMapper regionMapper;
+    private final ProjectArchiveMapper archiveMapper;
 
     @Override
     public PageVO<FundNodeVO> page(long pageNum, long pageSize, String projectName,
@@ -187,7 +190,48 @@ public class ProjectFundServiceImpl implements ProjectFundService {
         wrapper.orderByDesc(ProjectFund::getCreateTime).orderByDesc(ProjectFund::getId);
         List<ProjectFund> records = fundMapper.selectList(wrapper);
         fillAttachments(records);
+        // 归档只读控制：项目归档后，归档时间之前产生的资金流水不可编辑；归档后新增的流水仍可编辑
+        markEditable(records);
         return records;
+    }
+
+    /**
+     * 标记资金流水是否可编辑
+     * 业务约束：验收管理归档后，归档时间之前产生的资金流水只读；归档之后新增的流水可继续编辑修改
+     * 注：createTime 是业务发生时间（由页面填写，只精确到日期），insertTime 才是真正落库的精确时间，
+     *     因此此处用 insertTime 与归档时间对比，避免归档当天新增的流水被误判为只读。
+     */
+    private void markEditable(List<ProjectFund> records) {
+        if (records == null || records.isEmpty()) {
+            return;
+        }
+        Set<Long> approvalIds = records.stream()
+                .map(ProjectFund::getApprovalId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, LocalDateTime> archiveTimeMap = new HashMap<>();
+        if (!approvalIds.isEmpty()) {
+            List<ProjectArchive> archives = archiveMapper.selectList(
+                    new LambdaQueryWrapper<ProjectArchive>()
+                            .in(ProjectArchive::getApprovalId, approvalIds));
+            for (ProjectArchive archive : archives) {
+                if (archive.getApprovalId() != null && archive.getCreateTime() != null) {
+                    // 同一项目多次归档时，后面的覆盖前面的（取最新归档时间）
+                    archiveTimeMap.put(archive.getApprovalId(), archive.getCreateTime());
+                }
+            }
+        }
+        for (ProjectFund record : records) {
+            LocalDateTime archiveTime = archiveTimeMap.get(record.getApprovalId());
+            // 优先用真正的入库时间 insertTime，回退到 createTime（兼容历史数据）
+            LocalDateTime compareTime = record.getInsertTime() != null
+                    ? record.getInsertTime()
+                    : record.getCreateTime();
+            boolean editable = archiveTime == null
+                    || compareTime == null
+                    || !compareTime.isBefore(archiveTime); // 等于归档时间也可编辑，边界更宽松
+            record.setEditable(editable);
+        }
     }
 
     @Override
@@ -215,6 +259,8 @@ public class ProjectFundServiceImpl implements ProjectFundService {
         // 操作人、时间由页面人工填写，直接落库用于资金流水展示
         fund.setCreateBy(dto.getOperator().trim());
         fund.setCreateTime(dto.getOperateTime());
+        // 入库时间由系统自动写入，精确到秒，用于归档只读判定（createTime 是业务时间，只精确到日期）
+        fund.setInsertTime(LocalDateTime.now());
 
         String nodeType = dto.getNodeType();
         if (Constants.FUND_NODE_APPROVAL.equals(nodeType)) {
@@ -268,6 +314,21 @@ public class ProjectFundServiceImpl implements ProjectFundService {
         if (approval != null
                 && Constants.APPROVAL_FUND_FINISHED.equals(approval.getFundStatus())) {
             throw new BizException("本项目资金业务已办结，台账已锁定，不可调整资金流水");
+        }
+        // 业务约束：项目已归档时，归档时间之前产生的资金流水只读，仅归档后新增的流水可修改
+        // 注：用 insertTime（真正落库时间，精确到秒）对比，避免归档当天新增流水因业务时间只到 0 点被误判
+        ProjectArchive archive = archiveMapper.selectOne(
+                new LambdaQueryWrapper<ProjectArchive>()
+                        .eq(ProjectArchive::getApprovalId, fund.getApprovalId())
+                        .orderByDesc(ProjectArchive::getCreateTime)
+                        .last("limit 1"));
+        if (archive != null && archive.getCreateTime() != null) {
+            LocalDateTime compareTime = fund.getInsertTime() != null
+                    ? fund.getInsertTime()
+                    : fund.getCreateTime();
+            if (compareTime == null || compareTime.isBefore(archive.getCreateTime())) {
+                throw new BizException("该项目已归档，归档前的资金流水不可修改");
+            }
         }
         // 节点定位字段以现有记录为准，前端不允许修改（避免破坏余额校验链路）
         BigDecimal originalAmount = fund.getAmount() == null ? BigDecimal.ZERO : fund.getAmount();

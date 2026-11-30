@@ -276,7 +276,7 @@
               <el-table-column label="层级" width="100">
                 <template #default="{ row }">{{ fundNodeTypeLabel(row.nodeType) }}</template>
               </el-table-column>
-              <el-table-column label="预算/金额（元）" width="140" align="right">
+              <el-table-column label="预算金额（元）" width="140" align="right">
                 <template #default="{ row }">{{ formatMoney(row.budget) }}</template>
               </el-table-column>
               <el-table-column label="资金来源" width="130" show-overflow-tooltip>
