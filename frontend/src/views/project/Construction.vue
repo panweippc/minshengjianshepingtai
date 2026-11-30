@@ -870,39 +870,6 @@
                   <el-descriptions-item label="拨付金额">{{ formatMoney(viewFund?.allocatedAmount) }} 元</el-descriptions-item>
                 </el-descriptions>
 
-                <el-divider content-position="left">申报材料附件</el-divider>
-                <el-empty
-                  v-if="!viewFund?.materialAttachments?.length"
-                  description="暂无申报材料附件"
-                  :image-size="60"
-                />
-                <el-table v-else :data="viewFund.materialAttachments" size="small" border>
-                  <el-table-column label="附件类型" width="120" align="center">
-                    <template #default="{ row }">
-                      {{ dictLabel('fu_jian_lei_xing', row.attachmentType) || '-' }}
-                    </template>
-                  </el-table-column>
-                  <el-table-column label="文件名称" min-width="220">
-                    <template #default="{ row }">
-                      <div class="attachment-file-cell">
-                        <span
-                          class="attachment-file-name"
-                          :title="row.fileName"
-                          @click="previewAttachment(row)"
-                        >{{ row.fileName || '-' }}</span>
-                        <el-icon
-                          class="attachment-file-download"
-                          title="下载"
-                          @click.stop="downloadAttachment(row)"
-                        >
-                          <Download />
-                        </el-icon>
-                      </div>
-                    </template>
-                  </el-table-column>
-                  <el-table-column prop="remark" label="备注" min-width="160" show-overflow-tooltip />
-                </el-table>
-
                 <el-divider content-position="left">资金流水</el-divider>
                 <el-table :data="viewFund?.records || []" size="small" border>
                   <el-table-column label="下拨类型" width="110">

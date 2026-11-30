@@ -66,14 +66,14 @@
                   <template #default="{ row: file }">{{ file.remark || '—' }}</template>
                 </el-table-column>
                 <el-table-column label="上传时间" width="170" align="center">
-                  <template #default="{ row: file }">{{ file.createTime || '—' }}</template>
+                  <template #default="{ row: file }">{{ formatTime(file.createTime) }}</template>
                 </el-table-column>
               </el-table>
               <div v-else class="empty-inline">暂无附件</div>
               <div class="stage-subtitle">申报记录</div>
               <el-table v-if="row.declarationAuditLogs?.length" :data="row.declarationAuditLogs" border size="small">
                 <el-table-column label="操作时间" width="165" align="center">
-                  <template #default="{ row: record }">{{ record.createTime || '—' }}</template>
+                  <template #default="{ row: record }">{{ formatTime(record.createTime) }}</template>
                 </el-table-column>
                 <el-table-column label="动作" width="110" align="center">
                   <template #default="{ row: record }">{{ auditActionLabel(record.action) }}</template>
@@ -175,7 +175,7 @@
               <div class="stage-subtitle">拨付记录</div>
               <el-table v-if="row.fundRecords?.length" :data="row.fundRecords" border size="small">
                 <el-table-column label="登记时间" width="165" align="center">
-                  <template #default="{ row: record }">{{ record.createTime || '—' }}</template>
+                  <template #default="{ row: record }">{{ formatTime(record.createTime) }}</template>
                 </el-table-column>
                 <el-table-column label="下拨类型" width="120">
                   <template #default="{ row: record }">{{ dictLabel('xia_bo_lei_xing', record.fundType) }}</template>
@@ -209,7 +209,7 @@
               <div class="detail-section-title">验收信息</div>
               <el-table v-if="row.acceptanceRecords?.length" :data="row.acceptanceRecords" border size="small">
                 <el-table-column label="验收时间" width="165" align="center">
-                  <template #default="{ row: record }">{{ record.acceptTime || '—' }}</template>
+                  <template #default="{ row: record }">{{ formatTime(record.acceptTime) }}</template>
                 </el-table-column>
                 <el-table-column label="验收状态" width="100" align="center">
                   <template #default="{ row: record }">{{ acceptStatusText(record.acceptStatus) }}</template>
@@ -306,7 +306,7 @@
           <template #default="{ row: file }">{{ file.remark || '—' }}</template>
         </el-table-column>
         <el-table-column label="上传时间" width="170" align="center">
-          <template #default="{ row: file }">{{ file.createTime || '—' }}</template>
+          <template #default="{ row: file }">{{ formatTime(file.createTime) }}</template>
         </el-table-column>
       </el-table>
     </el-dialog>
@@ -337,7 +337,15 @@ const props = defineProps<{
   bizType: 'household' | 'facility'
   /** 关联对象主键（农户ID / 设施ID） */
   targetId?: string
+  /** 时间是否仅保留到日（yyyy-MM-dd），默认展示完整时间 */
+  dateOnly?: boolean
 }>()
+
+/** 时间展示：dateOnly 为 true 时去掉时分秒，仅保留日期 */
+function formatTime(value?: string | null): string {
+  if (!value) return '—'
+  return props.dateOnly ? value.slice(0, 10) : value
+}
 
 const loading = ref(false)
 const rows = ref<ProjectLifecycleVO[]>([])

@@ -156,7 +156,7 @@
               <el-descriptions-item label="房屋类型">{{ dictLabel('fang_wu_jie_gou_lei_xing', form.houseType) }}</el-descriptions-item>
               <el-descriptions-item label="户类型">{{ dictLabel('hu_lei_xing', form.householdType) }}</el-descriptions-item>
               <el-descriptions-item label="产权编号">{{ form.propertyNo || '—' }}</el-descriptions-item>
-              <el-descriptions-item label="建档时间">{{ form.archiveTime || '—' }}</el-descriptions-item>
+              <el-descriptions-item label="建档时间">{{ form.archiveTime ? form.archiveTime.slice(0, 10) : '—' }}</el-descriptions-item>
             </el-descriptions>
             <div class="attachment-block">
               <div class="attachment-title">附件列表</div>
@@ -190,7 +190,7 @@
           </el-tab-pane>
           <el-tab-pane label="项目信息" name="project" lazy>
             <!-- 明细级全周期信息：申报 → 立项 → 施工 → 资金拨付 → 验收 -->
-            <ProjectLifecycleTable biz-type="household" :target-id="form.id" />
+            <ProjectLifecycleTable biz-type="household" :target-id="form.id" date-only />
           </el-tab-pane>
         </el-tabs>
       </div>

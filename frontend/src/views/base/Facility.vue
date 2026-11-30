@@ -374,7 +374,7 @@
 
         <!-- 项目信息：明细级全周期信息（申报 → 立项 → 施工 → 资金拨付 → 验收） -->
         <el-tab-pane label="项目信息" name="project" lazy>
-          <ProjectLifecycleTable biz-type="facility" :target-id="detail?.id" />
+          <ProjectLifecycleTable biz-type="facility" :target-id="detail?.id" date-only />
         </el-tab-pane>
       </el-tabs>
       <template #footer>
