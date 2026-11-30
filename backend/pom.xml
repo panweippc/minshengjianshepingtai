@@ -23,6 +23,7 @@
         <mybatis-plus.version>3.5.7</mybatis-plus.version>
         <minio.version>8.5.12</minio.version>
         <knife4j.version>4.5.0</knife4j.version>
+        <poi.version>5.2.5</poi.version>
     </properties>
 
     <dependencies>
@@ -80,6 +81,12 @@
             <groupId>com.github.xiaoymin</groupId>
             <artifactId>knife4j-openapi3-jakarta-spring-boot-starter</artifactId>
             <version>${knife4j.version}</version>
+        </dependency>
+        <!-- Apache POI（档案导出压缩包内项目档案基础信息表 xlsx） -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>${poi.version}</version>
         </dependency>
         <!-- Lombok -->
         <dependency>

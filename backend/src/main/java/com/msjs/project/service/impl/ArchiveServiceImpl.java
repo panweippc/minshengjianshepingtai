@@ -53,9 +53,23 @@ import io.minio.MinioClient;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.poi.ss.usermodel.BorderStyle;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.FillPatternType;
+import org.apache.poi.ss.usermodel.Font;
+import org.apache.poi.ss.usermodel.HorizontalAlignment;
+import org.apache.poi.ss.usermodel.IndexedColors;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.VerticalAlignment;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.ss.util.CellRangeAddress;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -86,6 +100,10 @@ public class ArchiveServiceImpl implements ArchiveService {
 
     /** 导出压缩包内文件缓冲大小（8KB） */
     private static final int ZIP_BUFFER_SIZE = 8192;
+    /** 压缩包根目录的项目档案基础信息表文件名（保持 00- 前缀，排序在最前） */
+    private static final String BASIC_INFO_FILE_NAME = "00-项目档案基础信息.xlsx";
+    /** 基础信息表日期格式（与页面展示一致，只展示年月日） */
+    private static final DateTimeFormatter BASIC_INFO_DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     /** 默认存储桶（历史数据未记录桶名时使用正式归档桶） */
     private static final String DEFAULT_BUCKET = Constants.BUCKET_ARCHIVE_FORMAL;
 
@@ -201,9 +219,11 @@ public class ArchiveServiceImpl implements ArchiveService {
 
         // 已使用文件路径集合，避免同名附件覆盖
         Set<String> usedEntries = new HashSet<>();
-        // 一次性加载附件类型、资金类型字典，用于将字典值(数字) 转成中文目录名
-        Map<String, Map<String, String>> attachTypeDict = loadAttachmentTypeDict();
+        // 一次性加载附件类型、项目类别/类型字典，用于将字典值(数字) 转成中文目录名/中文名称
+        Map<String, Map<String, String>> attachTypeDict = loadExportDict();
         try (ZipOutputStream zos = new ZipOutputStream(response.getOutputStream())) {
+            // 压缩包根目录先放一份项目档案基础信息表（独立文档，不影响原有各类资料目录）
+            exportBasicInfoExcel(archive, approval, zos, attachTypeDict);
             exportApprovalFiles(approval, zos, usedEntries, attachTypeDict);
             exportDeclarationFiles(approval, zos, usedEntries, attachTypeDict);
             exportFundFiles(approval, zos, usedEntries, attachTypeDict);
@@ -217,13 +237,14 @@ public class ArchiveServiceImpl implements ArchiveService {
     }
 
     /**
-     * 加载导出目录所需字典：一次性查七个字典，返回 Map<dictType, Map<dictValue, dictLabel>>
-     * 字典值是数字编码（如 "1"），导出时需要对应到中文标签（如 "拨款凭证"）作为目录名
+     * 加载导出所需字典：一次性查九个字典，返回 Map<dictType, Map<dictValue, dictLabel>>
+     * 字典值是数字编码（如 "1"），导出时需要对应到中文标签（如 "拨款凭证"）作为目录名/展示名称
      */
-    private Map<String, Map<String, String>> loadAttachmentTypeDict() {
+    private Map<String, Map<String, String>> loadExportDict() {
         List<String> dictTypes = List.of("li_xiang_fu_jian_lei_xing", "zi_jin_fu_jian_lei_xing",
                 "shi_gong_fu_jian_lei_xing", "yan_shou_fu_jian_lei_xing",
-                "fu_jian_lei_xing", "zi_jin_lei_xing", "xia_bo_lei_xing");
+                "fu_jian_lei_xing", "zi_jin_lei_xing", "xia_bo_lei_xing",
+                "xiang_mu_lei_bie", "xiang_mu_lei_xing");
         Map<String, Map<String, String>> result = new HashMap<>();
         sysDictMapper.selectList(new LambdaQueryWrapper<SysDict>()
                         .in(SysDict::getDictType, dictTypes))
@@ -463,6 +484,122 @@ public class ArchiveServiceImpl implements ArchiveService {
     }
 
     // ==================== 导出资料 ====================
+
+    /**
+     * 导出项目档案基础信息表（xlsx）到压缩包根目录
+     * 字段与档案详情"档案"页签保持一致，项目类别/项目类型经字典转中文；
+     * 该文档为独立说明文件，生成失败仅告警，不影响其余资料目录导出
+     */
+    private void exportBasicInfoExcel(ProjectArchive archive, ProjectApproval approval, ZipOutputStream zos,
+                                      Map<String, Map<String, String>> dict) {
+        try (Workbook workbook = new XSSFWorkbook();
+             ByteArrayOutputStream buffer = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("项目档案基础信息");
+            sheet.setColumnWidth(0, 18 * 256);
+            sheet.setColumnWidth(1, 34 * 256);
+            sheet.setColumnWidth(2, 18 * 256);
+            sheet.setColumnWidth(3, 34 * 256);
+
+            CellStyle titleStyle = buildTitleStyle(workbook);
+            CellStyle labelStyle = buildLabelStyle(workbook);
+            CellStyle valueStyle = buildValueStyle(workbook);
+
+            // 标题行：四列合并居中
+            Row titleRow = sheet.createRow(0);
+            titleRow.setHeightInPoints(30);
+            Cell titleCell = titleRow.createCell(0);
+            titleCell.setCellValue("项目档案基础信息表");
+            titleCell.setCellStyle(titleStyle);
+            sheet.addMergedRegion(new CellRangeAddress(0, 0, 0, 3));
+
+            // 归档时间复用 create_time 字段，仅展示年月日，与页面保持一致
+            String archiveTime = archive.getCreateTime() == null
+                    ? "-" : archive.getCreateTime().format(BASIC_INFO_DATE_FORMAT);
+            String[][] lines = {
+                    {"档案编号", blankToDash(archive.getArchiveNo()),
+                            "存储位置", blankToDash(archive.getStorageLocation())},
+                    {"归档时间", archiveTime, "归档人", blankToDash(archive.getCreateBy())},
+                    {"项目编号", blankToDash(approval.getApprovalCode()),
+                            "项目名称", blankToDash(approval.getProjectName())},
+                    {"项目类别", blankToDash(dictLabel(dict, "xiang_mu_lei_bie", approval.getProjectCategory(), "-")),
+                            "项目类型", blankToDash(dictLabel(dict, "xiang_mu_lei_xing", approval.getProjectType(), "-"))},
+                    {"负责人", blankToDash(approval.getLeader()), "", ""}
+            };
+            for (int i = 0; i < lines.length; i++) {
+                Row row = sheet.createRow(i + 1);
+                row.setHeightInPoints(24);
+                writeCell(row, 0, lines[i][0], labelStyle);
+                writeCell(row, 1, lines[i][1], valueStyle);
+                writeCell(row, 2, lines[i][2], labelStyle);
+                writeCell(row, 3, lines[i][3], valueStyle);
+            }
+            // 末行内容横跨右侧三列，避免出现空白边框单元格
+            sheet.addMergedRegion(new CellRangeAddress(lines.length, lines.length, 1, 3));
+
+            workbook.write(buffer);
+            zos.putNextEntry(new ZipEntry(BASIC_INFO_FILE_NAME));
+            zos.write(buffer.toByteArray());
+            zos.closeEntry();
+        } catch (Exception e) {
+            log.warn("导出项目档案基础信息表失败，已跳过: archiveId={}", archive.getId(), e);
+        }
+    }
+
+    /** 基础信息表标题样式：加粗、居中、加大字号 */
+    private CellStyle buildTitleStyle(Workbook workbook) {
+        CellStyle style = workbook.createCellStyle();
+        Font font = workbook.createFont();
+        font.setBold(true);
+        font.setFontHeightInPoints((short) 14);
+        style.setFont(font);
+        style.setAlignment(HorizontalAlignment.CENTER);
+        style.setVerticalAlignment(VerticalAlignment.CENTER);
+        return style;
+    }
+
+    /** 基础信息表字段名样式：浅灰底、加粗、居中、细边框 */
+    private CellStyle buildLabelStyle(Workbook workbook) {
+        CellStyle style = workbook.createCellStyle();
+        Font font = workbook.createFont();
+        font.setBold(true);
+        style.setFont(font);
+        style.setAlignment(HorizontalAlignment.CENTER);
+        style.setVerticalAlignment(VerticalAlignment.CENTER);
+        style.setFillForegroundColor(IndexedColors.GREY_25_PERCENT.getIndex());
+        style.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+        applyThinBorder(style);
+        return style;
+    }
+
+    /** 基础信息表内容样式：左对齐、自动换行、细边框 */
+    private CellStyle buildValueStyle(Workbook workbook) {
+        CellStyle style = workbook.createCellStyle();
+        style.setAlignment(HorizontalAlignment.LEFT);
+        style.setVerticalAlignment(VerticalAlignment.CENTER);
+        style.setWrapText(true);
+        applyThinBorder(style);
+        return style;
+    }
+
+    /** 四边细边框 */
+    private void applyThinBorder(CellStyle style) {
+        style.setBorderTop(BorderStyle.THIN);
+        style.setBorderBottom(BorderStyle.THIN);
+        style.setBorderLeft(BorderStyle.THIN);
+        style.setBorderRight(BorderStyle.THIN);
+    }
+
+    /** 写入单元格内容并应用样式 */
+    private void writeCell(Row row, int column, String value, CellStyle style) {
+        Cell cell = row.createCell(column);
+        cell.setCellValue(value == null ? "" : value);
+        cell.setCellStyle(style);
+    }
+
+    /** 空值统一展示为 "-"，与页面展示保持一致 */
+    private String blankToDash(String value) {
+        return isNotBlank(value) ? value.trim() : "-";
+    }
 
     /** 立项资料附件：项目级 → 申报材料（按申报单分目录） */
     private void exportApprovalFiles(ProjectApproval approval, ZipOutputStream zos, Set<String> usedEntries,

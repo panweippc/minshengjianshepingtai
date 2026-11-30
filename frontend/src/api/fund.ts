@@ -101,6 +101,8 @@ export interface FundRecordVO {
   remark?: string
   createBy?: string
   createTime?: string
+  /** 是否允许编辑：项目归档后，归档前的资金流水只读，归档后新增的可修改 */
+  editable?: boolean
   attachments?: FundAttachmentVO[]
 }
 
