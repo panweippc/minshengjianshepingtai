@@ -373,17 +373,6 @@ public class DeclarationServiceImpl implements DeclarationService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void submit(DeclarationSubmitDTO dto) {
-        //region debug-point batch-submit
-        // 排查批量重提"勾 2 走 3"问题：直接把 DTO 字段打到 Spring Boot 控制台
-        System.err.println("[DEBUG-DECL-SUBMIT] dto.id=" + dto.getId()
-                + ", recipientUserId=" + dto.getRecipientUserId()
-                + ", householdDetailIds=" + dto.getHouseholdDetailIds()
-                + ", facilityDetailIds=" + dto.getFacilityDetailIds());
-        boolean _batchMode = (dto.getHouseholdDetailIds() != null && !dto.getHouseholdDetailIds().isEmpty())
-                || (dto.getFacilityDetailIds() != null && !dto.getFacilityDetailIds().isEmpty());
-        System.err.println("[DEBUG-DECL-SUBMIT] _batchMode=" + _batchMode);
-        //endregion
-
         Declaration exist = declarationMapper.selectById(dto.getId());
         if (exist == null) {
             throw new BizException("申报单不存在或已被删除");

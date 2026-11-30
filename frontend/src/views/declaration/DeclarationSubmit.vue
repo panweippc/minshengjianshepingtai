@@ -2014,20 +2014,57 @@ async function searchRecipients(keyword: string) {
 }
 async function doSubmitDeclaration() {
   if (!submitDialog.row || !submitDialog.recipientUserId) return
+  //region debug-point batch-submit
+  // eslint-disable-next-line no-console
+  console.error('[DEBUG-DOSUBMIT] _batchMode=', (submitDialog as any)._batchMode,
+    ', selectedBatchDetails.length=', selectedBatchDetails.value.length)
+  //endregion
   // 批量重新提交模式（已驳回页签勾选多条明细时走这里）
   if ((submitDialog as any)._batchMode) {
     await doBatchSubmit()
     return
   }
-  const dto: DeclarationSubmitDTO = {
-    id: submitDialog.row.id,
-    recipientUserId: submitDialog.recipientUserId
+
+  // ===== 兜底：非 _batchMode 分支也感知"已驳回页签 + 有勾选明细"场景 =====
+  // 用户可能：已驳回页签勾了 2 条 → 还是点了父行的"重新提交"按钮（而非 tab-bar 侧的"批量重新提交"）
+  // 此时后端不应全量推三条，应只推勾中的那些
+  let useBatch = false
+  if (activeStatusTab.value === 'rejected' && selectedBatchDetails.value.length > 0) {
+    // 校验勾选的明细全部属于当前父申报单（避免跨单误传）
+    const allForThisRow = selectedBatchDetails.value.every(
+      (d: any) => String(d._parentRef?.id) === String(submitDialog.row?.id)
+    )
+    if (allForThisRow) {
+      useBatch = true
+    }
+  }
+
+  let dto: DeclarationSubmitDTO
+  if (useBatch) {
+    const { householdDetailIds, facilityDetailIds } = buildBatchDetailIds()
+    dto = {
+      id: submitDialog.row.id,
+      recipientUserId: submitDialog.recipientUserId,
+      householdDetailIds: householdDetailIds.length ? householdDetailIds : undefined,
+      facilityDetailIds: facilityDetailIds.length ? facilityDetailIds : undefined
+    }
+  } else {
+    dto = {
+      id: submitDialog.row.id,
+      recipientUserId: submitDialog.recipientUserId
+    }
   }
   submitDialog.submitting = true
   try {
     await submitDeclaration(dto)
-    ElMessage.success('提交成功，已进入待审核')
+    if (useBatch) {
+      const { householdDetailIds, facilityDetailIds } = buildBatchDetailIds()
+      ElMessage.success(`已重新提交 ${householdDetailIds.length + facilityDetailIds.length} 条被驳回明细`)
+    } else {
+      ElMessage.success('提交成功，已进入待审核')
+    }
     submitDialog.visible = false
+    clearBatchSelection()
     loadData()
   } catch { /* 拦截器已弹 */ }
   finally {
