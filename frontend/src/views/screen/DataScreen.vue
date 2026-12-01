@@ -1092,7 +1092,6 @@ function buildBarOption() {
   const series = stats?.series ?? []
   // 类型配色与右侧 HTML 图例共用同一常量
   const typeColors = TYPE_LEGEND_COLORS
-  const maxVal = Math.max(1, ...series.flatMap((s) => s.data.map((v) => v)))
   const cols = Math.max(1, villages.length)
   // 玻璃罩宽度随类目数自适应
   const glassW = cols <= 4 ? 78 : cols <= 7 ? 58 : 44
@@ -1102,6 +1101,9 @@ function buildBarOption() {
     series.map((s, si) => ({ value: s.data[vi] ?? 0, color: typeColors[si % typeColors.length] }))
   )
   const totals = segs.map((list) => list.reduce((sum, seg) => sum + seg.value, 0))
+  // 柱体高度按「各村项目总数」对比，基准必须取总数最大值；
+  // 若取单一类型最大值，合计会超出基准，导致水晶柱顶穿出玻璃罩
+  const maxVal = Math.max(1, ...totals)
   // 柱组配色取本柱最上面一段有值的类型
   const topColors = segs.map((list) => {
     let color = typeColors[0]
@@ -1235,12 +1237,16 @@ function buildBarOption() {
           const gridTopY = api.coord([vi, maxVal * 1.18])[1]
           const availH = Math.max(60, baseY - gridTopY)
           const ratio = maxVal > 0 ? total / maxVal : 0
-          // 水晶柱高度：按占比缩放，同时保留基础视觉高度
-          const crystalH = availH * 0.42 * (0.34 + 0.66 * ratio)
-          const crystalTopY = baseY - crystalH
-          // 玻璃罩比水晶柱高近一倍
-          const glassH = crystalH * 2 + 10
+          // 顶部留白：容纳罩体椭圆光晕与柱顶数值标签，避免数值被图表顶部裁切
+          const TOP_RESERVE = 36
+          // 玻璃罩最大高度：可用高度扣除顶部留白
+          const maxGlassH = Math.max(40, availH - TOP_RESERVE)
+          // 玻璃罩高度随项目总数占比变化（50%~100%），项目越多罩体越高
+          const glassH = maxGlassH * (0.5 + 0.5 * ratio)
           const glassTopY = baseY - glassH
+          // 水晶柱填充在罩体内部：高度同样随占比递增，并始终低于罩顶，不会顶穿玻璃罩
+          const crystalH = (glassH - 10) * (0.6 + 0.2 * ratio)
+          const crystalTopY = baseY - crystalH
           const gRx = glassW / 2
           const gRy = glassW * 0.085
           const cw = glassW * 0.46
@@ -1394,24 +1400,22 @@ function buildBarOption() {
             style: { fill: 'transparent', stroke: 'rgba(125, 251, 255, 0.2)', lineWidth: 1 }
           })
 
-          // 数值：固定在罩体顶部上方，亮白发光
-          if (total > 0) {
-            children.push({
-              type: 'text',
-              style: {
-                text: String(total),
-                x: cx,
-                y: glassTopY - 6,
-                textAlign: 'center',
-                textVerticalAlign: 'bottom',
-                fill: '#ffffff',
-                fontSize: 14,
-                fontWeight: 'bold',
-                textShadowBlur: 12,
-                textShadowColor: 'rgba(0, 255, 247, 0.95)'
-              }
-            })
-          }
+          // 数值：固定在罩体顶部上方，亮白发光；y 做下限保护，防止被画布顶部裁掉
+          children.push({
+            type: 'text',
+            style: {
+              text: String(total),
+              x: cx,
+              y: Math.max(gridTopY + 16, glassTopY - 8),
+              textAlign: 'center',
+              textVerticalAlign: 'bottom',
+              fill: '#ffffff',
+              fontSize: 15,
+              fontWeight: 'bold',
+              textShadowBlur: 12,
+              textShadowColor: 'rgba(0, 255, 247, 0.95)'
+            }
+          })
 
           return { type: 'group', children }
         }

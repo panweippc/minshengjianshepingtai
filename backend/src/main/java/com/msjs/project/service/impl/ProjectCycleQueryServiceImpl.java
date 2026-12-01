@@ -139,7 +139,8 @@ public class ProjectCycleQueryServiceImpl implements ProjectCycleQueryService {
 
         // 根据方案类型构建分组
         List<ProjectCycleStatVO.Row> rows = buildGroupedRows(rawList, queryType,
-                constructionStatusMap, acceptanceStatusMap, approvalCategoryMap, approvalTypeMap);
+                constructionStatusMap, acceptanceStatusMap, approvalCategoryMap, approvalTypeMap,
+                query.getGroupValue());
         vo.setRows(rows);
         vo.setTotal((long) rows.size());
 
@@ -162,7 +163,10 @@ public class ProjectCycleQueryServiceImpl implements ProjectCycleQueryService {
 
         // 与 stat() 保持完全一致的取数口径
         List<ProjectCycleRawVO> rawList;
-        if ("establish".equals(queryType)) {
+        if ("status".equals(queryType)) {
+            // 方案4 统计为施工/验收双维度明细口径，明细核对也取三级明细行
+            rawList = cycleMapper.selectStatusDetailRaw(p);
+        } else if ("establish".equals(queryType)) {
             rawList = cycleMapper.selectRawListAllStatus(p);
             if (blankToNull(query.getYear()) != null) {
                 rawList = filterEstablishByYear(rawList, Integer.parseInt(query.getYear()));
@@ -197,9 +201,23 @@ public class ProjectCycleQueryServiceImpl implements ProjectCycleQueryService {
             LabeledRow lr = labelRow(raw, queryType, constructionMap, acceptanceMap,
                     approvalCategoryMap, approvalTypeMap);
             if (lr == null) continue;
-            if (groupValue != null && !groupValue.equals(lr.groupKey)) continue;
+            // 方案4 双维度：明细命中施工维度或验收维度任一状态即视为该分组数据
+            boolean groupMatched;
+            if ("status".equals(queryType)) {
+                groupMatched = groupValue == null
+                        || groupValue.equals(computeBuildStatusForDetail(raw))
+                        || groupValue.equals(computeAcceptanceStatusForDetail(raw));
+            } else {
+                groupMatched = groupValue == null || groupValue.equals(lr.groupKey);
+            }
+            if (!groupMatched) continue;
             if (villageFilter != null && !villageFilter.equals(raw.getVillageName())) continue;
-            out.add(toDetailVO(raw, constructionMap, acceptanceMap));
+            ProjectCycleDetailVO detailVO = toDetailVO(raw, constructionMap, acceptanceMap);
+            // 双维度下按点击的分组展示状态，避免选择"待验收"却显示"施工中"
+            if ("status".equals(queryType) && groupValue != null) {
+                detailVO.setProjectStatusLabel(dictLabel("xiang_mu_zhuang_tai", groupValue));
+            }
+            out.add(detailVO);
         }
         return out;
     }
@@ -518,14 +536,15 @@ public class ProjectCycleQueryServiceImpl implements ProjectCycleQueryService {
         Map<Long, String> map = new HashMap<>();
         for (ProjectCycleQueryMapper.AcceptanceStat s : list) {
             if (s.getApprovalId() == null) continue;
-            // 与验收管理模块一致：项目级验收状态取最新一次 PROJECT 级验收记录
+            // 与验收管理模块一致：项目级验收状态按"每条明细最新一次验收记录"汇总，
+            // SQL 已输出 PASS / FAIL / APPLYING，历史 REJECTED 不会残留为未通过
             String projectStatus = s.getLatestProjectStatus();
-            if ("ACCEPTED".equals(projectStatus)) {
+            if ("PASS".equals(projectStatus)) {
                 map.put(s.getApprovalId(), "PASS");        // 已验收
-            } else if ("REJECTED".equals(projectStatus)) {
+            } else if ("FAIL".equals(projectStatus)) {
                 map.put(s.getApprovalId(), "FAIL");        // 未通过
             } else {
-                // 有验收记录但项目级尚未出结果（PENDING 或仅有明细记录）→ 待验收
+                // 有验收明细但尚未全部出结果（部分待验收 / 无记录）→ 待验收
                 map.put(s.getApprovalId(), "APPLYING");
             }
         }
@@ -587,43 +606,39 @@ public class ProjectCycleQueryServiceImpl implements ProjectCycleQueryService {
     }
 
     /**
-     * 按明细（detail）粒度计算项目状态（方案4专用，直接从 row 行内值推导）。
-     *
-     * <p>每条三级农户/设施明细（build_status + accept_status_detail）独立决定状态：</p>
-     *
+     * 施工维度状态（方案4专用，直接从 row 的 build_status 推导）：
      * <pre>
-     *   buildStatus NOT_STARTED / null     → 1 未开工
-     *   buildStatus IN_PROGRESS            → 2 施工中（明细还在施工，优先级最高）
-     *   buildStatus COMPLETED + ACCEPTED   → 5 已验收
-     *   buildStatus COMPLETED + REJECTED   → 6 未通过
-     *   buildStatus COMPLETED + PENDING     → 4 待验收（已完工但未验收）
-     *   buildStatus COMPLETED + null        → 3 已完工（完全没发起验收）
+     *   buildStatus IN_PROGRESS → 2 施工中
+     *   buildStatus COMPLETED   → 3 已完工
+     *   其余（NOT_STARTED/空）   → 1 未开工
      * </pre>
      */
-    private String computeProjectStatusForDetail(ProjectCycleRawVO row) {
-        String approvalStatus = row.getApprovalStatus();
-        if (!"APPROVED".equalsIgnoreCase(approvalStatus)) {
+    private String computeBuildStatusForDetail(ProjectCycleRawVO row) {
+        if (!"APPROVED".equalsIgnoreCase(row.getApprovalStatus())) {
             return null;
         }
-
         String build = row.getBuildStatus();
+        if ("IN_PROGRESS".equals(build)) return "2"; // 施工中
+        if ("COMPLETED".equals(build))   return "3"; // 已完工
+        return "1";                                   // 未开工
+    }
+
+    /**
+     * 验收维度状态（方案4专用，取该明细**最新一次**验收记录，SQL 已按 accept_time/id 排序取值）：
+     * <pre>
+     *   ACCEPTED       → 5 已验收
+     *   REJECTED       → 6 未通过
+     *   无记录/PENDING → 4 待验收
+     * </pre>
+     */
+    private String computeAcceptanceStatusForDetail(ProjectCycleRawVO row) {
+        if (!"APPROVED".equalsIgnoreCase(row.getApprovalStatus())) {
+            return null;
+        }
         String accept = row.getAcceptStatusDetail();
-        if (accept == null) accept = "PENDING"; // 没有验收记录默认 PENDING
-
-        if ("IN_PROGRESS".equals(build)) {
-            return "2"; // 施工中
-        }
-
-        if ("COMPLETED".equals(build)) {
-            if ("ACCEPTED".equals(accept))  return "5"; // 已验收
-            if ("REJECTED".equals(accept))  return "6"; // 未通过
-            if ("PENDING".equals(accept))   return "4"; // 待验收（已完工但未验收）
-            // COMPLETED + 空 → 已完工（没发起验收）
-            return "3";
-        }
-
-        // 兜底：NOT_STARTED 或 buildStatus 为 null
-        return "1";
+        if ("ACCEPTED".equals(accept)) return "5"; // 已验收
+        if ("REJECTED".equals(accept)) return "6"; // 未通过
+        return "4";                                 // 待验收
     }
 
     /**
@@ -665,7 +680,8 @@ public class ProjectCycleQueryServiceImpl implements ProjectCycleQueryService {
     private List<ProjectCycleStatVO.Row> buildGroupedRows(
             List<ProjectCycleRawVO> rawList, String queryType,
             Map<Long, String> constructionMap, Map<Long, String> acceptanceMap,
-            Map<Long, String> approvalCategoryMap, Map<Long, String> approvalTypeMap) {
+            Map<Long, String> approvalCategoryMap, Map<Long, String> approvalTypeMap,
+            String groupValue) {
 
         boolean isVillageQuery = "village".equals(queryType);
 
@@ -673,11 +689,36 @@ public class ProjectCycleQueryServiceImpl implements ProjectCycleQueryService {
         List<String> allVillageNames = getAllVillageNames();
 
         // 1) 给每行标注其所属的大分组（groupKey + groupLabel）
-        List<LabeledRow> labeled = rawList.stream()
-                .map(r -> labelRow(r, queryType, constructionMap, acceptanceMap,
-                        approvalCategoryMap, approvalTypeMap))
-                .filter(Objects::nonNull)
-                .collect(Collectors.toList());
+        // 方案4（按项目状态）采用"施工 + 验收"双维度统计：
+        //   施工维度：未开工 / 施工中 / 已完工（来自三级明细 build_status）
+        //   验收维度：待验收 / 已验收 / 未通过（来自最新一条明细验收记录）
+        // 同一明细会在两个维度各计一次（如"施工中"同时"待验收"），因此分组合计可能大于总计；
+        // 总计行按明细去重后计算，不重复累计。
+        List<LabeledRow> labeled = new ArrayList<>();
+        List<LabeledRow> bucketRows;
+        if ("status".equals(queryType)) {
+            bucketRows = new ArrayList<>();
+            for (ProjectCycleRawVO raw : rawList) {
+                if (!"APPROVED".equalsIgnoreCase(raw.getApprovalStatus())) continue;
+                String buildKey = computeBuildStatusForDetail(raw);
+                String acceptKey = computeAcceptanceStatusForDetail(raw);
+                LabeledRow buildLr = new LabeledRow(raw, buildKey,
+                        dictLabel("xiang_mu_zhuang_tai", buildKey));
+                LabeledRow acceptLr = new LabeledRow(raw, acceptKey,
+                        dictLabel("xiang_mu_zhuang_tai", acceptKey));
+                bucketRows.add(buildLr);
+                bucketRows.add(acceptLr);
+                // 总计口径：每条明细只保留一条，避免双维度重复累计
+                labeled.add(buildLr);
+            }
+        } else {
+            labeled = rawList.stream()
+                    .map(r -> labelRow(r, queryType, constructionMap, acceptanceMap,
+                            approvalCategoryMap, approvalTypeMap))
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toList());
+            bucketRows = labeled;
+        }
 
         // ==== 先把 labeled 按 villageName 建索引（给外层 village query 和二级村组用） ====
         Map<String, List<LabeledRow>> labeledByVillage = new HashMap<>();
@@ -686,10 +727,10 @@ public class ProjectCycleQueryServiceImpl implements ProjectCycleQueryService {
             labeledByVillage.computeIfAbsent(vn, k -> new ArrayList<>()).add(lr);
         }
 
-        // 2) 按大分组分桶
+        // 2) 按大分组分桶（方案4 使用双维度标注后的 bucketRows）
         Map<String, List<LabeledRow>> dataBucket = new LinkedHashMap<>();
         Map<String, String> labels = new HashMap<>();
-        for (LabeledRow lr : labeled) {
+        for (LabeledRow lr : bucketRows) {
             labels.put(lr.groupKey, lr.groupLabel);
             dataBucket.computeIfAbsent(lr.groupKey, k -> new ArrayList<>()).add(lr);
         }
@@ -741,6 +782,27 @@ public class ProjectCycleQueryServiceImpl implements ProjectCycleQueryService {
         //    + 末尾总计行。所有方案统一口径——侧边栏和主表格的"按类别/来源/立项状态/项目状态"
         //    展示的都是大分组汇总，村组维度只在 queryType=village 时单独查询。
         List<ProjectCycleStatVO.Row> out = new ArrayList<>();
+        // 左侧单选某一项（groupValue 非空）时，右侧只输出该分组一行，
+        // 不再平铺该方案的全部分组（避免其他分组显示 0），也不再输出总计行
+        String selected = blankToNull(groupValue);
+        if (selected != null) {
+            List<LabeledRow> bucket = null;
+            String label = null;
+            for (Map.Entry<String, List<LabeledRow>> e : sortedGroups) {
+                if (selected.equals(e.getKey())) {
+                    bucket = e.getValue();
+                    label = labels.getOrDefault(selected, selected);
+                    break;
+                }
+            }
+            if (bucket == null) {
+                // 字典基线里没有该值（脏数据兜底）：用数据桶，仍无则输出 0 值行
+                bucket = dataBucket.getOrDefault(selected, Collections.emptyList());
+                label = labels.getOrDefault(selected, selected);
+            }
+            out.add(buildRow(selected, label, "全部村组", bucket, queryType, true, false));
+            return out;
+        }
         for (Map.Entry<String, List<LabeledRow>> e : sortedGroups) {
             String gk = e.getKey();
             String gl = labels.getOrDefault(gk, gk);
@@ -769,7 +831,7 @@ public class ProjectCycleQueryServiceImpl implements ProjectCycleQueryService {
      *   <tr><td>category 按项目类别</td><td>xiang_mu_lei_bie</td><td>approval 粒度聚合 declareCategory（'1'/'2'/'3'混合）</td></tr>
      *   <tr><td>source   按项目类型</td><td>xiang_mu_lei_xing</td><td>approval.projectType（approval 级字段）</td></tr>
      *   <tr><td>establish 按立项状态</td><td>li_xiang_zhuang_tai</td><td>computeEstablishStatus 计算</td></tr>
-     *   <tr><td>status   按项目状态</td><td>xiang_mu_zhuang_tai</td><td>computeProjectStatus 计算</td></tr>
+     *   <tr><td>status   按项目状态</td><td>xiang_mu_zhuang_tai</td><td>施工维度 + 验收维度双维度计算（明细可同时计入两类）</td></tr>
      *   <tr><td>village  按所属村组</td><td>无字典</td><td>数据里的 villageName 去重</td></tr>
      * </table>
      */
@@ -801,9 +863,9 @@ public class ProjectCycleQueryServiceImpl implements ProjectCycleQueryService {
             }
             case "status": {
                 dictType = "xiang_mu_zhuang_tai";
-                // 方案4 走 detail 粒度：row 自带 buildStatus + acceptStatusDetail，
-                // 用 computeProjectStatusForDetail 直接从行内值推导（不用 approval 粒度聚合 Map）
-                groupKey = computeProjectStatusForDetail(row);
+                // 方案4 为双维度统计，主表分桶在 buildGroupedRows 中单独处理；
+                // 这里返回验收维度状态，供查看明细时做默认匹配
+                groupKey = computeAcceptanceStatusForDetail(row);
                 if (groupKey == null) return null;
                 groupLabel = dictLabel(dictType, groupKey);
                 break;
@@ -1119,7 +1181,9 @@ public class ProjectCycleQueryServiceImpl implements ProjectCycleQueryService {
         return switch (blankToDefault(queryType, "category")) {
             case "village" -> "按所属村组统计时，项目数量为该村组关联项目ID去重后的数量；其余方案项目数量为项目记录条数。";
             case "establish" -> "按立项状态统计：待立项/已立项按立项日期筛选、已归档按归档时间筛选；仅统计涉及户数、公建设施数。";
-            case "status" -> "按项目状态统计仅统计涉及户数、公建设施数；总计按当前筛选条件重新计算。";
+            case "status" -> "按项目状态统计分施工、验收两个维度：施工维度（未开工/施工中/已完工）按明细施工状态统计，"
+                    + "验收维度（待验收/已验收/未通过）按明细最新验收记录统计；同一明细可同时计入两类，故各分组之和可大于总计；"
+                    + "已归档项目不参与统计。";
             default -> "覆盖村组数量不做去重，同一村组在多个项目/多次申报中重复计入。";
         };
     }

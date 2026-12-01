@@ -279,7 +279,7 @@
           <div class="caliber-text">
             <div>统计口径：各分类显示大分组汇总，总计行按当前筛选条件重新计算；</div>
             <div v-if="query.queryType === 'establish'">按立项状态统计：待立项/已立项按立项日期筛选、已归档按归档时间筛选；仅统计涉及户数、公建设施数；</div>
-            <div v-else-if="query.queryType === 'status'">按项目状态统计仅统计涉及户数、公建设施数；总计按当前筛选条件重新计算；</div>
+            <div v-else-if="query.queryType === 'status'">按项目状态统计分施工、验收两个维度：施工维度（未开工/施工中/已完工）按明细施工状态统计，验收维度（待验收/已验收/未通过）按明细最新验收记录统计；同一明细可同时计入两类，故各分组之和可大于总计；已归档项目不参与统计；</div>
           </div>
         </div>
       </el-card>
@@ -541,7 +541,8 @@ async function handleQuery() {
     const res = await getProjectCycleStat({
       year: query.year || undefined,
       regionCode: query.regionCode || undefined,
-      queryType: query.queryType
+      queryType: query.queryType,
+      groupValue: query.groupValue || undefined
     })
     const data = res?.data ?? (res as any)
     rows.value = data.rows ?? []

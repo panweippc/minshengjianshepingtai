@@ -56,6 +56,7 @@
         stripe
         class="construction-table"
         :row-class-name="rowClassName"
+        @row-click="handleRowClick"
       >
         <el-table-column label="项目编号" width="180">
           <template #default="{ row }">
@@ -138,7 +139,7 @@
         <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
             <div class="action-buttons">
-              <el-button v-if="canView" link type="primary" @click="openView(row)">查看</el-button>
+              <el-button v-if="canView" link type="primary" @click.stop="openView(row)">查看</el-button>
               <!-- 三级明细已完工后不可再巡检：按钮置灰，悬停提示（与验收管理验收按钮一致） -->
               <el-tooltip
                 :disabled="!(row.nodeType === 'detail' && row.status === CONSTRUCTION_STATUS_COMPLETED)"
@@ -151,7 +152,7 @@
                     link
                     :type="row.nodeType === 'detail' ? 'success' : 'primary'"
                     :disabled="row.nodeType === 'detail' && row.status === CONSTRUCTION_STATUS_COMPLETED"
-                    @click="openEdit(row)"
+                    @click.stop="openEdit(row)"
                   >{{ row.nodeType === 'detail' ? '巡检' : '编辑' }}</el-button>
                 </span>
               </el-tooltip>
@@ -159,7 +160,7 @@
                 v-if="row.nodeType === 'project' && row.canAccept"
                 link
                 type="success"
-                @click="openAcceptance(row)"
+                @click.stop="openAcceptance(row)"
               >完工</el-button>
             </div>
           </template>
@@ -1468,8 +1469,21 @@ const visibleRows = computed<DisplayRow[]>(() => {
   return rows
 })
 
-const rowClassName = ({ row }: { row: { nodeType: string } }): string =>
-  row.nodeType === 'detail' ? 'construction-detail-row' : ''
+const rowClassName = ({ row }: { row: { nodeType: string; hasChildren?: boolean } }): string => {
+  const classes: string[] = []
+  if (row.nodeType === 'project') classes.push('construction-row-l1')
+  else if (row.nodeType === 'declare') classes.push('construction-row-l2')
+  else if (row.nodeType === 'detail') classes.push('construction-detail-row')
+  if (row.hasChildren) classes.push('construction-row-expandable')
+  return classes.join(' ')
+}
+
+/** 整行点击展开/收起：仅有子节点的行响应，操作列按钮已用 @click.stop 阻止冒泡 */
+const handleRowClick = (row: { nodeKey: string; hasChildren?: boolean }) => {
+  if (row.hasChildren) {
+    toggleRow(row.nodeKey)
+  }
+}
 
 const loadData = async () => {
   loading.value = true
@@ -2214,9 +2228,46 @@ onMounted(async () => {
   white-space: nowrap;
 }
 
-/* 三级明细行文字字号略小于一级、二级 */
+/* 三级明细行：浅蓝左条 + 12px 常规字 + 浅灰文字色 */
 .construction-table :deep(.construction-detail-row) {
   font-size: 12px;
+  font-weight: 400;
+  color: #6b7c8c;
+}
+
+.construction-table :deep(.construction-detail-row > td:first-child) {
+  box-shadow: inset 4px 0 0 #b3d4ef;
+}
+
+/* 一级项目行：深蓝左条 + 14px 加粗 + 近黑文字色 */
+.construction-table :deep(.construction-row-l1) {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1f2d3d;
+}
+
+.construction-table :deep(.construction-row-l1 > td:first-child) {
+  box-shadow: inset 4px 0 0 #22619e;
+}
+
+/* 二级申报行：中蓝左条 + 13px 半粗 + 中灰文字色 */
+.construction-table :deep(.construction-row-l2) {
+  font-size: 13px;
+  font-weight: 500;
+  color: #3a4a5a;
+}
+
+.construction-table :deep(.construction-row-l2 > td:first-child) {
+  box-shadow: inset 4px 0 0 #5a9bd8;
+}
+
+/* 可展开行整行可点击：鼠标悬浮显示手型 */
+.construction-table :deep(.construction-row-expandable) {
+  cursor: pointer;
+}
+
+.construction-table :deep(.construction-row-expandable:hover > td) {
+  background-color: var(--el-fill-color-light, #f5f7fa);
 }
 
 /* 三级明细类型图标：农户为浅蓝头像、公共基础设施为浅橙设施图标 */

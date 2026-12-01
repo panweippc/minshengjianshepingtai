@@ -48,6 +48,7 @@
         stripe
         class="acceptance-table"
         :row-class-name="rowClassName"
+        @row-click="handleRowClick"
       >
         <el-table-column label="项目编号" width="145">
           <template #default="{ row }">
@@ -134,7 +135,7 @@
         <el-table-column label="操作" width="200" fixed="right">
           <template #default="{ row }">
             <div class="action-buttons">
-              <el-button link type="primary" @click="openView(row)">查看</el-button>
+              <el-button link type="primary" @click.stop="openView(row)">查看</el-button>
               <!-- 一级项目 / 二级申报：每级只维护自己的验收状态；施工中 / 未开工禁用并提示
                    按钮配色：一级绿色（success），二级橙色（warning） -->
               <el-tooltip
@@ -148,7 +149,7 @@
                     link
                     :type="row.nodeType === 'project' ? 'success' : 'warning'"
                     :disabled="!!acceptDisabledTip(row)"
-                    @click="openAcceptForm(row)"
+                    @click.stop="openAcceptForm(row)"
                   >验收</el-button>
                 </span>
               </el-tooltip>
@@ -159,7 +160,7 @@
                 type="primary"
                 :disabled="(row.raw.percent ?? 0) < 100"
                 :title="(row.raw.percent ?? 0) < 100 ? '项目尚有明细未完成验收，不可归档' : ''"
-                @click="handleArchive(row)"
+                @click.stop="handleArchive(row)"
               >归档</el-button>
               <!-- 三级明细节点：验收按钮；施工中 / 未开工禁用并提示；按三级配色为橙色（warning） -->
               <el-tooltip
@@ -173,7 +174,7 @@
                     link
                     type="warning"
                     :disabled="!!acceptDisabledTip(row)"
-                    @click="openAcceptForm(row)"
+                    @click.stop="openAcceptForm(row)"
                   >验收</el-button>
                 </span>
               </el-tooltip>
@@ -1639,8 +1640,21 @@ const visibleRows = computed(() => {
 })
 
 /** 三级明细行加类名，便于单独调小字号 */
-const rowClassName = ({ row }: { row: { nodeType: string } }): string =>
-  row.nodeType === 'detail' ? 'accept-detail-row' : ''
+const rowClassName = ({ row }: { row: { nodeType: string; hasChildren?: boolean } }): string => {
+  const classes: string[] = []
+  if (row.nodeType === 'project') classes.push('acceptance-row-l1')
+  else if (row.nodeType === 'declare') classes.push('acceptance-row-l2')
+  else if (row.nodeType === 'detail') classes.push('accept-detail-row')
+  if (row.hasChildren) classes.push('acceptance-row-expandable')
+  return classes.join(' ')
+}
+
+/** 整行点击展开/收起：仅有子节点的行响应，操作列按钮已用 @click.stop 阻止冒泡 */
+const handleRowClick = (row: DisplayRow) => {
+  if (row.hasChildren) {
+    toggleRow(row.rowKey)
+  }
+}
 
 const toDisplay = (node: AcceptanceNodeVO, approvalId: string, declareId?: string): DisplayRow => {
   const rawNode = node as AcceptanceNodeVO
@@ -2531,8 +2545,46 @@ onMounted(async () => {
   white-space: nowrap;
 }
 
+/* 三级明细行：浅蓝左条 + 12px 常规字 + 浅灰文字色 */
 .acceptance-table :deep(.accept-detail-row) {
   font-size: 12px;
+  font-weight: 400;
+  color: #6b7c8c;
+}
+
+.acceptance-table :deep(.accept-detail-row > td:first-child) {
+  box-shadow: inset 4px 0 0 #b3d4ef;
+}
+
+/* 一级项目行：深蓝左条 + 14px 加粗 + 近黑文字色 */
+.acceptance-table :deep(.acceptance-row-l1) {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1f2d3d;
+}
+
+.acceptance-table :deep(.acceptance-row-l1 > td:first-child) {
+  box-shadow: inset 4px 0 0 #22619e;
+}
+
+/* 二级申报行：中蓝左条 + 13px 半粗 + 中灰文字色 */
+.acceptance-table :deep(.acceptance-row-l2) {
+  font-size: 13px;
+  font-weight: 500;
+  color: #3a4a5a;
+}
+
+.acceptance-table :deep(.acceptance-row-l2 > td:first-child) {
+  box-shadow: inset 4px 0 0 #5a9bd8;
+}
+
+/* 可展开行整行可点击：鼠标悬浮显示手型 */
+.acceptance-table :deep(.acceptance-row-expandable) {
+  cursor: pointer;
+}
+
+.acceptance-table :deep(.acceptance-row-expandable:hover > td) {
+  background-color: var(--el-fill-color-light, #f5f7fa);
 }
 
 /* 施工状态列：状态标签 + 进度条 + 分子/分母（与施工管理一致） */

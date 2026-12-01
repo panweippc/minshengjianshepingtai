@@ -67,6 +67,7 @@
         stripe
         class="approval-table"
         :row-class-name="rowClassName"
+        @row-click="handleRowClick"
       >
         <el-table-column label="项目编号" width="210">
           <template #default="{ row }">
@@ -130,14 +131,14 @@
         <el-table-column label="操作" width="240" fixed="right">
           <template #default="{ row }">
             <div class="action-buttons">
-              <el-button v-if="canView" link type="primary" @click="openView(row)">查看</el-button>
+              <el-button v-if="canView" link type="primary" @click.stop="openView(row)">查看</el-button>
               <template v-if="activeTab === 'pending' && row.nodeType === 'approval'">
-                <el-button v-if="canEdit" link type="primary" @click="openEdit(row)">编辑</el-button>
-                <el-button v-if="canApprove" link type="success" @click="handleApprove(row)">通过</el-button>
-                <el-button v-if="canReject" link type="danger" @click="handleReject(row)">驳回</el-button>
+                <el-button v-if="canEdit" link type="primary" @click.stop="openEdit(row)">编辑</el-button>
+                <el-button v-if="canApprove" link type="success" @click.stop="handleApprove(row)">通过</el-button>
+                <el-button v-if="canReject" link type="danger" @click.stop="handleReject(row)">驳回</el-button>
               </template>
               <template v-if="activeTab === 'rejected' && row.nodeType === 'approval'">
-                <el-button v-if="canReturn" link type="warning" @click="handleReturn(row)">退回</el-button>
+                <el-button v-if="canReturn" link type="warning" @click.stop="handleReturn(row)">退回</el-button>
               </template>
             </div>
           </template>
@@ -927,8 +928,21 @@ const visibleRows = computed(() => {
 })
 
 /** 三级明细行加类名，便于单独调小字号 */
-const rowClassName = ({ row }: { row: { nodeType: string } }): string =>
-  row.nodeType === 'detail' ? 'approval-detail-row' : ''
+const rowClassName = ({ row }: { row: { nodeType: string; hasChildren?: boolean } }): string => {
+  const classes: string[] = []
+  if (row.nodeType === 'approval') classes.push('approval-row-l1')
+  else if (row.nodeType === 'declare') classes.push('approval-row-l2')
+  else if (row.nodeType === 'detail') classes.push('approval-detail-row')
+  if (row.hasChildren) classes.push('approval-row-expandable')
+  return classes.join(' ')
+}
+
+/** 整行点击展开/收起：仅有子节点的行响应，操作列按钮已用 @click.stop 阻止冒泡 */
+const handleRowClick = (row: DisplayRow) => {
+  if (row.hasChildren) {
+    toggleRow(row.rowKey)
+  }
+}
 
 const toDisplay = (approval: ApprovalVO): DisplayRow => ({
   rowKey: `a_${approval.id}`,
@@ -1811,9 +1825,46 @@ onMounted(async () => {
   padding-left: 6px;
 }
 
-/* 三级明细行文字字号略小于一级、二级 */
+/* 三级明细行：浅蓝左条 + 12px 常规字 + 浅灰文字色 */
 .approval-table :deep(.approval-detail-row) {
   font-size: 12px;
+  font-weight: 400;
+  color: #6b7c8c;
+}
+
+.approval-table :deep(.approval-detail-row > td:first-child) {
+  box-shadow: inset 4px 0 0 #b3d4ef;
+}
+
+/* 一级项目行：深蓝左条 + 14px 加粗 + 近黑文字色 */
+.approval-table :deep(.approval-row-l1) {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1f2d3d;
+}
+
+.approval-table :deep(.approval-row-l1 > td:first-child) {
+  box-shadow: inset 4px 0 0 #22619e;
+}
+
+/* 二级申报行：中蓝左条 + 13px 半粗 + 中灰文字色 */
+.approval-table :deep(.approval-row-l2) {
+  font-size: 13px;
+  font-weight: 500;
+  color: #3a4a5a;
+}
+
+.approval-table :deep(.approval-row-l2 > td:first-child) {
+  box-shadow: inset 4px 0 0 #5a9bd8;
+}
+
+/* 可展开行整行可点击：鼠标悬浮显示手型 */
+.approval-table :deep(.approval-row-expandable) {
+  cursor: pointer;
+}
+
+.approval-table :deep(.approval-row-expandable:hover > td) {
+  background-color: var(--el-fill-color-light, #f5f7fa);
 }
 
 /* 查看弹窗中的明细行（表格为 small 尺寸）字号再小一号 */

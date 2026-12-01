@@ -140,7 +140,9 @@ public interface ScreenStatMapper {
      * 2) 非关注模块（业务要求大屏只呈现项目推进类事件）：
      *    基础信息管理 /api/base/、物资管理 /api/material/、
      *    系统管理 /api/system/、附件管理 /api/file/（上传/分片/合并等纯文件操作）、
-     *    综合查询 /api/project/{cycle,fund}/query。
+     *    综合查询 /api/project/{cycle,fund}/query；
+     * 3) 非里程碑事件（业务要求只展示项目推进结果）：申报单新增、项目新增；
+     *    申报提交、立项审核通过（代表立项成功）需保留展示。
      * 富文本摘要在 Service 层基于 params 提取，此处仅返回原始字段。
      */
     @Select("SELECT id, username, module, operation, method, url, params, "
@@ -152,6 +154,9 @@ public interface ScreenStatMapper {
             + "AND operation NOT LIKE '%编辑%' "
             + "AND operation NOT LIKE '%查看%' "
             + "AND operation NOT LIKE '%修改%' "
+            + "AND operation <> '新增申报单' "
+            + "AND operation NOT LIKE '%新增项目%' "
+            + "AND operation NOT LIKE '%新增立项%' "
             + "AND url NOT IN ('/api/dashboard/screen','/api/auth/captcha') "
             + "AND url NOT LIKE '/api/base/%' "
             + "AND url NOT LIKE '/api/material/%' "

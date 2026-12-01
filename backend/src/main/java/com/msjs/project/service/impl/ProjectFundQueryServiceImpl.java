@@ -56,21 +56,22 @@ public class ProjectFundQueryServiceImpl implements ProjectFundQueryService {
         gs.setDeclareCount((int) allRaw.stream().map(FundDetailRowVO::getDeclareId).filter(Objects::nonNull).distinct().count());
         vo.setGlobalSummary(gs);
 
-        // groupValue 预先过滤
-        List<FundDetailRowVO> filtered = allRaw;
-        if (groupType != null && groupValue != null && !groupValue.isBlank()) {
-            filtered = allRaw.stream().filter(r -> {
-                String v = extractGroupValue(r, groupType);
-                return v != null && v.equals(groupValue);
-            }).toList();
-        }
-
-        // "按资金类型" 走专门业务逻辑（不是 fund_type 字段 group by，而是 5 类业务概念：预算/追加申请/拨付/下拨/结余）
+        // "按资金类型" 走专门业务逻辑（不是 fund_type 字段 group by，而是业务概念：
+        // 预算/追加申请/批复/拨付/其他/下拨/结余），其 groupValue 是业务 key（budget/apply/...），
+        // 不能用原始 fund_type 字段做预过滤，直接交给专门逻辑按业务 key 筛选输出
         List<FundStatVO.Row> rows;
         if ("fundType".equals(groupType)) {
-            rows = buildFundTypeSpecificRows(filtered);
+            rows = buildFundTypeSpecificRows(allRaw, groupValue);
         } else {
-            rows = buildNestedRows(filtered, groupType);
+            // 其他维度：groupValue 预先过滤
+            List<FundDetailRowVO> filtered = allRaw;
+            if (groupType != null && groupValue != null && !groupValue.isBlank()) {
+                filtered = allRaw.stream().filter(r -> {
+                    String v = extractGroupValue(r, groupType);
+                    return v != null && v.equals(groupValue);
+                }).toList();
+            }
+            rows = buildNestedRows(filtered, groupType, groupValue);
         }
         vo.setRows(rows);
         vo.setTotal((long) rows.size());
@@ -287,8 +288,11 @@ public class ProjectFundQueryServiceImpl implements ProjectFundQueryService {
      *   <li>结余     = 拨付合计 - 下拨合计（计算项）</li>
      * </ol>
      * 最后追加 grandTotal 总计行。
+     *
+     * @param groupValue 左侧单选某一资金类型时的业务 key（budget/apply/approve/pay/other/allocate/balance）；
+     *                   为空时输出全部类型，非空时只输出所选类型行
      */
-    private List<FundStatVO.Row> buildFundTypeSpecificRows(List<FundDetailRowVO> all) {
+    private List<FundStatVO.Row> buildFundTypeSpecificRows(List<FundDetailRowVO> all, String groupValue) {
         List<FundStatVO.Row> out = new ArrayList<>();
 
         // fund_type=2 或 null（拨付）, fund_type='批复'字典值, fund_type='其他'字典值
@@ -361,6 +365,14 @@ public class ProjectFundQueryServiceImpl implements ProjectFundQueryService {
         FundStatVO.Row balanceRow = buildSimpleAmountRow("balance", "拨付结余", "全部村组", totalBalance, true);
         out.add(balanceRow);
 
+        // 左侧单选某一资金类型时，右侧只输出所选类型这一行（而不是把全部类型平铺出来，其余类型显示 0）
+        String selected = blankToNull(groupValue);
+        if (selected != null) {
+            List<FundStatVO.Row> matched = out.stream()
+                    .filter(r -> selected.equals(r.getGroupValue()))
+                    .collect(Collectors.toList());
+            if (!matched.isEmpty()) return matched;
+        }
         return out;
     }
 
@@ -472,7 +484,7 @@ public class ProjectFundQueryServiceImpl implements ProjectFundQueryService {
      * <p>特例：groupType=village 时，大分组就是村组本身，按字典全量村组顺序输出（无数据也出一行 0 值）。</p>
      * <p>二级村组：按字典全量输出（无数据也出一行 0 值），left join 当前大分组下的实际数据。</p>
      */
-    private List<FundStatVO.Row> buildNestedRows(List<FundDetailRowVO> all, String groupType) {
+    private List<FundStatVO.Row> buildNestedRows(List<FundDetailRowVO> all, String groupType, String selectedValue) {
         String gt = (groupType == null || groupType.isBlank()) ? "fundType" : groupType;
         boolean isVillageGroup = "village".equals(gt);
         // 需要按字典全量输出的分组维度（无数据也出一行 0 值）
@@ -572,6 +584,26 @@ public class ProjectFundQueryServiceImpl implements ProjectFundQueryService {
                 BigDecimal sa = sumAmount(a.getValue()), sb = sumAmount(b.getValue());
                 return sb.compareTo(sa);
             });
+        }
+
+        // 左侧单选某一项（资金来源 / 节点层级）时，右侧只输出所选分组，
+        // 不再把该维度的全部分组平铺出来（避免其他分组显示 0）
+        String selected = blankToNull(selectedValue);
+        if (selected != null) {
+            List<Map.Entry<String, List<FundDetailRowVO>>> only = new ArrayList<>();
+            for (Map.Entry<String, List<FundDetailRowVO>> e : sortedGroups) {
+                if (selected.equals(e.getKey())) {
+                    only.add(e);
+                    break;
+                }
+            }
+            if (only.isEmpty()) {
+                // 字典里没有该值（脏数据兜底）：仍按所选值输出一行 0 值
+                labels.putIfAbsent(selected, selected);
+                only.add(new java.util.AbstractMap.SimpleEntry<>(
+                        selected, grouped.getOrDefault(selected, Collections.emptyList())));
+            }
+            sortedGroups = only;
         }
 
         // 2) 遍历每个大分组：扁平输出 groupSummary 行（全部村组）

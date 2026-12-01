@@ -2048,12 +2048,32 @@ public class DeclarationServiceImpl implements DeclarationService {
         List<String> orderedMainKeys = orderedKeys(mainGroup.keySet(), groupBy, catDict);
         // 当 groupBy='village' 时 mainKey 就是村组 code，需要按全量字典顺序重新排（并 left join 数据）
         if ("village".equals(groupBy)) {
-            List<String> allVillageKeys = new ArrayList<>(villageCodeOrder);
-            // 字典里没有但数据里有的（兜底）
-            for (String k : mainGroup.keySet()) {
-                if (!villageCode2Name.containsKey(k) && !k.isEmpty()) allVillageKeys.add(k);
+            if (villageGroupCode != null && !villageGroupCode.isBlank()) {
+                // 左侧单选某一村组时，右侧只输出该村组一行，不再平铺全部村组（避免其他村组显示 0）
+                orderedMainKeys = Collections.singletonList(villageGroupCode.trim());
+            } else {
+                List<String> allVillageKeys = new ArrayList<>(villageCodeOrder);
+                // 字典里没有但数据里有的（兜底）
+                for (String k : mainGroup.keySet()) {
+                    if (!villageCode2Name.containsKey(k) && !k.isEmpty()) allVillageKeys.add(k);
+                }
+                orderedMainKeys = allVillageKeys;
             }
-            orderedMainKeys = allVillageKeys;
+        }
+        // 左侧单选某一审批状态时，即使该状态统计为 0，也要保留该状态行，避免右侧只剩"总计"行
+        if ("status".equals(groupBy) && status != null && !status.isBlank()
+                && !orderedMainKeys.contains(status.trim())) {
+            String selectedStatus = status.trim();
+            List<String> withSelected = new ArrayList<>();
+            for (String s : FIXED_STATUS_LABELS.keySet()) {
+                if (s.equals(selectedStatus) || orderedMainKeys.contains(s)) withSelected.add(s);
+            }
+            for (String k : orderedMainKeys) {
+                if (!withSelected.contains(k)) withSelected.add(k);
+            }
+            orderedMainKeys = withSelected;
+            // 无数据时 mainLabel 不会收录该状态，需补上中文标签
+            mainLabel.putIfAbsent(selectedStatus, auditStatusToLabel(selectedStatus));
         }
 
         // 全局总计（申报单数按 distinct declarationId；户数/设施数不去重累加）

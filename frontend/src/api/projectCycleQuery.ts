@@ -63,9 +63,10 @@ export interface CycleDetailRow {
 
 // ================== API ==================
 
-/** 主统计汇总 */
+/** 主统计汇总（groupValue 非空时只返回所选分组一行） */
 export function getProjectCycleStat(params: {
   year?: string; regionCode?: string; queryType?: QueryType
+  groupValue?: string
 }) {
   return get<Result<ProjectCycleStatVO>>('/api/project/cycle/query/stat', { params })
 }

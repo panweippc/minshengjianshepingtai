@@ -48,6 +48,7 @@
         stripe
         class="fund-table"
         :row-class-name="rowClassName"
+        @row-click="handleRowClick"
       >
         <el-table-column label="项目编号" width="210">
           <template #default="{ row }">
@@ -124,12 +125,12 @@
         <el-table-column label="操作" width="240" fixed="right">
           <template #default="{ row }">
             <div class="action-buttons">
-              <el-button v-if="canView" link type="primary" @click="openView(row)">查看</el-button>
+              <el-button v-if="canView" link type="primary" @click.stop="openView(row)">查看</el-button>
               <el-button
                 v-if="row.nodeType === 'approval' && canRegister"
                 link
                 type="success"
-                @click="openForm(row)"
+                @click.stop="openForm(row)"
               >资金登记</el-button>
               <el-button
                 v-if="row.nodeType === 'approval' && canFinish"
@@ -137,13 +138,13 @@
                 type="danger"
                 :disabled="row.fundStatus === 'FINISHED'"
                 :title="row.fundStatus === 'FINISHED' ? '该项目资金台账已办结' : '办结后资金台账锁定，项目从列表消失'"
-                @click="openFinishConfirm(row)"
+                @click.stop="openFinishConfirm(row)"
               >办结</el-button>
               <el-button
                 v-if="row.nodeType !== 'approval' && canAllocate"
                 link
                 type="warning"
-                @click="openForm(row)"
+                @click.stop="openForm(row)"
               >下拨资金</el-button>
             </div>
           </template>
@@ -1501,6 +1502,13 @@ const toggleRow = (key: string) => {
   expandedKeys.value = next
 }
 
+/** 整行点击展开/收起：仅有子节点的行响应，操作列按钮已用 @click.stop 阻止冒泡 */
+const handleRowClick = (row: DisplayRow) => {
+  if (row.hasChildren) {
+    toggleRow(row.rowKey)
+  }
+}
+
 const visibleRows = computed(() => {
   const rows: DisplayRow[] = []
   const walk = (list: DisplayRow[]) => {
@@ -1517,8 +1525,14 @@ const visibleRows = computed(() => {
 })
 
 /** 三级明细行加类名，便于单独调小字号 */
-const rowClassName = ({ row }: { row: { nodeType: string } }): string =>
-  row.nodeType === 'detail' ? 'fund-detail-row' : ''
+const rowClassName = ({ row }: { row: { nodeType: string; hasChildren?: boolean } }): string => {
+  const classes: string[] = []
+  if (row.nodeType === 'approval') classes.push('fund-row-l1')
+  else if (row.nodeType === 'declare') classes.push('fund-row-l2')
+  else if (row.nodeType === 'detail') classes.push('fund-detail-row')
+  if (row.hasChildren) classes.push('fund-row-expandable')
+  return classes.join(' ')
+}
 
 const toDisplay = (node: FundNodeVO, approvalId: string, declareId?: string): DisplayRow => ({
   rowKey: `${node.nodeType[0]}_${node.id}`,
@@ -2378,9 +2392,46 @@ onMounted(async () => {
   white-space: nowrap;
 }
 
-/* 三级明细行文字字号略小于一级、二级 */
+/* 三级明细行：浅蓝左条 + 12px 常规字 + 浅灰文字色 */
 .fund-table :deep(.fund-detail-row) {
   font-size: 12px;
+  font-weight: 400;
+  color: #6b7c8c;
+}
+
+.fund-table :deep(.fund-detail-row > td:first-child) {
+  box-shadow: inset 4px 0 0 #b3d4ef;
+}
+
+/* 一级项目行：深蓝左条 + 14px 加粗 + 近黑文字色 */
+.fund-table :deep(.fund-row-l1) {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1f2d3d;
+}
+
+.fund-table :deep(.fund-row-l1 > td:first-child) {
+  box-shadow: inset 4px 0 0 #22619e;
+}
+
+/* 二级申报行：中蓝左条 + 13px 半粗 + 中灰文字色 */
+.fund-table :deep(.fund-row-l2) {
+  font-size: 13px;
+  font-weight: 500;
+  color: #3a4a5a;
+}
+
+.fund-table :deep(.fund-row-l2 > td:first-child) {
+  box-shadow: inset 4px 0 0 #5a9bd8;
+}
+
+/* 可展开行整行可点击：鼠标悬浮显示手型，提升交互感知 */
+.fund-table :deep(.fund-row-expandable) {
+  cursor: pointer;
+}
+
+.fund-table :deep(.fund-row-expandable:hover > td) {
+  background-color: var(--el-fill-color-light, #f5f7fa);
 }
 
 /* 三级明细类型图标：农户为浅蓝头像、公共基础设施为浅橙设施图标 */

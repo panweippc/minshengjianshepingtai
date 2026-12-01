@@ -49,12 +49,15 @@ public class ProjectCycleQueryController {
             @Parameter(description = "区划 code（末级，递归包含后代）")
             @RequestParam(required = false) String regionCode,
             @Parameter(description = "查询方案：category/source/establish/status/village，默认 category")
-            @RequestParam(required = false) String queryType) {
+            @RequestParam(required = false) String queryType,
+            @Parameter(description = "左侧单选某一项时的分组值（统计行 groupValue），空=展示该方案全部分组")
+            @RequestParam(required = false) String groupValue) {
 
         ProjectCycleQueryDTO dto = new ProjectCycleQueryDTO();
         dto.setYear(year);
         dto.setRegionCode(regionCode);
         dto.setQueryType(queryType);
+        dto.setGroupValue(groupValue);
         return Result.ok(cycleQueryService.stat(dto));
     }
 
