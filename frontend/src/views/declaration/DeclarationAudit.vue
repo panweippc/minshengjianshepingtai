@@ -51,7 +51,6 @@
         border stripe
         row-key="_rowKey"
         :tree-props="{ children: '_children', hasChildren: '_hasChildren' }"
-        default-expand-all
         :span-method="detailMergeMethod"
         :row-class-name="isDetailRowClass"
         @selection-change="onSelectionChange"
