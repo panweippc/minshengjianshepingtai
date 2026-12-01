@@ -1034,7 +1034,7 @@ public class DeclarationServiceImpl implements DeclarationService {
 
         // 根据当前登录人区划层级决定下拉范围：
         // - 镇级(level=4)及以上：返回镇下所有 direct 子级（所有村）
-        // - 村级(level=5)：只返回该村的 direct 子级（村小组）；若该村没有子级则把村本身也作为可选项
+        // - 村级(level=5)：返回本村 + 该村 direct 子级（村小组）
         // - 组级(level=6)：返回组本身（兜底）
         // - 无区划绑定：返回全镇（兜底）
         List<SysRegion> list;
@@ -1044,9 +1044,12 @@ public class DeclarationServiceImpl implements DeclarationService {
             list = regionMapper.selectList(new LambdaQueryWrapper<SysRegion>()
                     .eq(SysRegion::getParentCode, userRegion.getCode())
                     .orderByAsc(SysRegion::getSort));
-            // 村级账号若没有村小组，则把自己村也作为可选项（让村级至少能申报本村范围）
-            if (list.isEmpty() && Constants.REGION_LEVEL_VILLAGE == userRegion.getLevel()) {
-                list = List.of(userRegion);
+            if (Constants.REGION_LEVEL_VILLAGE == userRegion.getLevel()) {
+                // 村级账号：本村本身 + 下辖村小组都可作为申报范围
+                List<SysRegion> withSelf = new ArrayList<>();
+                withSelf.add(userRegion);
+                withSelf.addAll(list);
+                list = withSelf;
             }
             // 组级账号无子级：返回空（不允许选）
         } else {
