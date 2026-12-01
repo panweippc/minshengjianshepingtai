@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.msjs.project.common.BizException;
 import com.msjs.project.common.Constants;
+import com.msjs.project.common.DataScopeUtils;
 import com.msjs.project.entity.SysDict;
 import com.msjs.project.common.LoginUser;
 import com.msjs.project.common.PageVO;
@@ -841,24 +842,20 @@ public class DeclarationServiceImpl implements DeclarationService {
      * 安全要求：无区划绑定的非全部范围账号按空结果查询，避免越权读取全量数据。
      */
     private void applyDeclarationRegionScope(LambdaQueryWrapper<Declaration> wrapper) {
-        LoginUser user = UserContext.get();
-        if (user == null || user.getDataScope() == null
-                || user.getDataScope() == Constants.DATA_SCOPE_ALL) {
+        List<String> scopeCodes = DataScopeUtils.resolveScopeCodes();
+        if (scopeCodes == null) {
+            // DATA_SCOPE_ALL 全量放行
             return;
         }
-        String regionCode = user.getRegionCode();
-        if (regionCode == null || regionCode.isBlank()) {
-            wrapper.eq(Declaration::getTownCode, "");
+        if (scopeCodes.isEmpty()) {
+            // 未绑定区划：强制过滤为空，避免越权
+            wrapper.eq(Declaration::getTownCode, "__NO_MATCH__");
             return;
         }
-        String code = regionCode.trim();
-        if (user.getDataScope() == Constants.DATA_SCOPE_REGION_AND_CHILDREN) {
-            wrapper.and(w -> w.likeRight(Declaration::getTownCode, code)
-                    .or().likeRight(Declaration::getVillageGroupCode, code));
-        } else {
-            wrapper.and(w -> w.eq(Declaration::getTownCode, code)
-                    .or().eq(Declaration::getVillageGroupCode, code));
-        }
+        // 村级/组级账号的区划编码命中 village_group_code，不能只按 town_code 过滤；
+        // 改用 IN(scopeCodes) 匹配两级字段，支持用户自定义编码（不再依赖编码前缀规律）
+        wrapper.and(w -> w.in(Declaration::getTownCode, scopeCodes)
+                .or().in(Declaration::getVillageGroupCode, scopeCodes));
     }
 
     /**
@@ -2313,11 +2310,7 @@ public class DeclarationServiceImpl implements DeclarationService {
         return allVillages.stream()
                 .filter(v -> {
                     String vc = v.getCode();
-                    if (vc == null) return false;
-                    for (String sc : scopeCodes) {
-                        if (vc.startsWith(sc)) return true;
-                    }
-                    return false;
+                    return vc != null && scopeCodes.contains(vc);
                 })
                 .collect(Collectors.toList());
     }

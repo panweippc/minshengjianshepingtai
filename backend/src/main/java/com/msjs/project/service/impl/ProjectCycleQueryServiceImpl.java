@@ -64,13 +64,7 @@ public class ProjectCycleQueryServiceImpl implements ProjectCycleQueryService {
             if (r.getName() == null || r.getName().isBlank()) continue;
             if (needFilter) {
                 String rc = r.getCode();
-                boolean visible = false;
-                if (rc != null) {
-                    for (String sc : scopeCodes) {
-                        if (rc.startsWith(sc)) { visible = true; break; }
-                    }
-                }
-                if (!visible) continue;
+                if (rc == null || !scopeCodes.contains(rc)) continue;
             }
             names.add(r.getName());
         }
