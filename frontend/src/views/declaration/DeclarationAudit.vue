@@ -724,20 +724,40 @@
 
       <el-table
         ref="pickTableRef"
-        :data="pickDialog.data"
+        :data="pickTreeData"
         :loading="pickDialog.loading"
-        row-key="id"
-        height="380"
+        row-key="_pickKey"
+        :tree-props="{ children: '_children', hasChildren: '_children.length > 0' }"
+        height="420"
         @selection-change="onPickSelectionChange"
       >
-        <el-table-column type="selection" width="45" :selectable="(row: any) => !isDeclInApprovalRows(row.id)" />
-        <el-table-column label="申报编号" prop="businessCode" width="150" />
-        <el-table-column label="申报标题" prop="title" min-width="200" show-overflow-tooltip />
-        <el-table-column label="所属乡镇" prop="townName" width="120" />
-        <el-table-column label="金额(元)" width="130" align="right">
-          <template #default="{ row }">¥ {{ formatAmount(row.amount) }}</template>
+        <el-table-column type="selection" width="45" :selectable="isPickRowSelectable" />
+        <el-table-column label="申报编号 / 户主" min-width="200">
+          <template #default="{ row }">
+            <template v-if="row._pickKind === 'decl'">
+              {{ row.businessCode }}
+            </template>
+            <template v-else>
+              <el-tag
+                size="small"
+                :type="row._pickKind === 'household' ? 'primary' : 'success'"
+                style="margin-right:6px"
+              >{{ row._pickKind === 'household' ? '农户' : '公建' }}</el-tag>
+              {{ row._pickName }}
+            </template>
+          </template>
         </el-table-column>
-        <el-table-column label="申报日期" prop="declarationDate" width="120" />
+        <el-table-column label="申报标题" min-width="180" show-overflow-tooltip>
+          <template #default="{ row }">{{ row._pickKind === 'decl' ? row.title : '' }}</template>
+        </el-table-column>
+        <el-table-column label="所属村组" min-width="140">
+          <template #default="{ row }">{{ row.snapshotRegionName || row.townName || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="金额(元)" width="120" align="right">
+          <template #default="{ row }">
+            {{ row.amount != null ? `¥ ${formatAmount(row.amount)}` : '—' }}
+          </template>
+        </el-table-column>
       </el-table>
 
       <div class="pick-pagination">
@@ -1470,38 +1490,90 @@ function confirmDetailPick() {
   ElMessage.success(`已更新：${pickedDetailIds.length} 条明细`)
 }
 
-// ========== 选单弹窗（从已通过的申报单里选关联申报单） ==========
-const pickTableRef = ref<any>(null)
-/** 乡镇下拉选项（懒加载） */
-const townOptions = ref<Array<{ code: string; name: string }>>([])
+// ========== 选单弹窗（从已通过的申报单里选关联申报单 / 明细） ==========
 const pickDialog = reactive({
   visible: false,
   loading: false,
   data: [] as DeclarationVO[],
   total: 0,
-  selected: [] as DeclarationVO[],
+  selected: [] as any[],   // selection-change 里会混父/子行，any 兼容
   query: { pageNum: 1, pageSize: 10, title: '', townCode: '' }
 })
+const pickTableRef = ref<any>(null)
+/** 乡镇下拉选项（懒加载） */
+const townOptions = ref<Array<{ code: string; name: string }>>([])
+/** 已立项的明细 ID Set → 用于给选单弹窗做"回填默认勾选 + 禁用" */
+const alreadyPickedDetailIds = computed(() => {
+  const s = new Set<string>()
+  for (const r of approvalDialog.declarationRows) {
+    for (const did of (r.detailIds || [])) s.add(String(did))
+  }
+  return s
+})
+/** 已立项的父申报单 ID Set → 父行灰色禁用 */
+const alreadyPickedDeclIds = computed(() => {
+  const s = new Set<string>()
+  for (const r of approvalDialog.declarationRows) s.add(String(r.id))
+  return s
+})
 
-/** 判断某申报单是否已在立项关联列表里（用于选单弹窗的禁用态） */
-function isDeclInApprovalRows(declId: string) {
-  return approvalDialog.declarationRows.some((r) => String(r.id) === String(declId))
+/** 把 pickDialog.data 扁平父行 + 子明细行（带 _pickKey 辅助字段） */
+const pickTreeData = computed<any[]>(() => {
+  return pickDialog.data.map((p: any) => {
+    const node: any = { ...p, _pickKind: 'decl', _pickKey: 'decl-' + p.id }
+    const children: any[] = []
+    // category=1 → 农户；category=2 → 公建
+    if (p.declarationCategory === '1' && (p.households?.length || p.householdsDetails?.length)) {
+      const list = p.households || p.householdsDetails || []
+      for (const h of list) {
+        if (String(h.auditStatus) !== 'approved') continue  // 只展示已通过的明细
+        children.push({
+          ...h,
+          _pickKind: 'household',
+          _pickKey: 'h-' + h.id,
+          _pickName: h.snapshotHeadName || `农户#${h.id}`,
+          _parentId: String(p.id)
+        })
+      }
+    } else if (p.declarationCategory === '2' && (p.facilities?.length || p.facilitiesDetails?.length)) {
+      const list = p.facilities || p.facilitiesDetails || []
+      for (const f of list) {
+        if (String(f.auditStatus) !== 'approved') continue
+        children.push({
+          ...f,
+          _pickKind: 'public_facility',
+          _pickKey: 'f-' + f.id,
+          _pickName: f.snapshotFacilityName || `公建#${f.id}`,
+          _parentId: String(p.id)
+        })
+      }
+    }
+    node._children = children
+    return node
+  })
+})
+
+/**
+ * 哪些行可勾选：
+ *   - 全部行都可勾选（选单弹窗是"全量编辑"，不是"只追加"）
+ *   - 已立项的条目会在 loadPickDeclarations 末尾回填成"默认勾上"状态，用户可以取消也可以新增
+ */
+function isPickRowSelectable(_row: any) {
+  return true
 }
 
-/** 打开选单弹窗：拉乡镇 + 拉第一页已通过申报单 */
+/** 打开选单弹窗：拉乡镇 + 拉第一页已通过申报单（含明细用于树形展开） */
 function openApprovalDeclPicker() {
   pickDialog.visible = true
-  // 重置筛选 & 选择
   pickDialog.query.pageNum = 1
   pickDialog.query.pageSize = 10
   pickDialog.query.title = ''
   pickDialog.query.townCode = ''
   pickDialog.selected = []
-  // 乡镇懒加载
   if (townOptions.value.length === 0) {
     getRegionList().then((r: any) => {
       townOptions.value = (r?.data || []).map((v: any) => ({ code: v.code || v.regionCode, name: v.name || v.regionName }))
-    }).catch(() => { /* 不阻塞主流程 */ })
+    }).catch(() => { /* noop */ })
   }
   loadPickDeclarations()
 }
@@ -1526,77 +1598,161 @@ async function loadPickDeclarations() {
     const res: any = await getReceivedDeclarationPage(params)
     pickDialog.data = (res.data?.records as any) || []
     pickDialog.total = res.data?.total || 0
-    // 翻页后把已禁用的行（已在关联列表中的）的选中状态清掉，避免跨页累着
-    pickDialog.selected = pickDialog.selected.filter((s) => !isDeclInApprovalRows(s.id))
-    nextTick(() => {
-      const table = pickTableRef.value
-      if (table) {
-        table.clearSelection()
-        pickDialog.selected.forEach((s) => {
-          const row = pickDialog.data.find((d) => d.id === s.id)
-          if (row) table.toggleRowSelection(row, true)
-        })
+
+    // ========== 每个父申报单并行拉一次完整明细（用于树形展开 + 默认勾选已立项明细） ==========
+    const detailResults = await Promise.allSettled(
+      pickDialog.data.map((d: any) => getDeclarationDetail(d.id))
+    )
+    pickDialog.data.forEach((p: any, idx: number) => {
+      const r: any = detailResults[idx]
+      if (r.status === 'fulfilled' && r.value?.data) {
+        const dd = r.value.data
+        if (p.declarationCategory === '1') p.households = dd.households || []
+        else if (p.declarationCategory === '2') p.facilities = dd.facilities || []
       }
+    })
+
+    // ========== 默认回填 ==========
+    // 注意：Element Plus 树形表格的 selection 存在父子联动：
+    //   1) 勾父行 → 所有子行会被自动勾上（这会导致"本来只勾了 1 条子明细 → 回填时两条全勾"）
+    //   2) 勾子行 → 父行会自动变成"半选"，不会强制所有子行勾上 ← 这才是我们要的
+    // 所以：**回填只勾子行，不勾父行**。父行是否勾上不影响 confirm 逻辑（子明细优先）。
+    nextTick(() => {
+      const t = pickTableRef.value
+      if (!t) return
+      t.clearSelection()
+      for (const p of pickTreeData.value) {
+        // 只回填子明细：detailId 已在 approvalRows.detailIds 里 → 勾上
+        if (p._children?.length) {
+          for (const c of p._children) {
+            if (alreadyPickedDetailIds.value.has(String(c.id))) {
+              t.toggleRowSelection(c, true)
+            }
+          }
+        }
+      }
+      pickDialog.selected = t.getSelectionRows?.() || []
     })
   } finally {
     pickDialog.loading = false
   }
 }
 
-function onPickSelectionChange(rows: DeclarationVO[]) {
+function onPickSelectionChange(rows: any[]) {
   pickDialog.selected = rows
 }
 
-/** 确认添加：把选单弹窗里勾选的行（再次过滤已存在）塞进关联列表；每个父申报单默认带上所有已通过明细 */
+/** 确认添加：把选单弹窗里的勾选结果 → **全量覆盖** approvalDialog.declarationRows
+ * 语义 = 立项弹窗里最终要关联哪些父申报单、每个父单要带哪些明细，以"确认后当前选单弹窗里的勾选状态"为准
+ *
+ *  - 父行勾了 + 子行一个都没勾 → 该父单 = 带全部 approved 明细（兼容原"整条父申报单立项"）
+ *  - 父行 + 部分子行勾了 → 该父单 = 只带勾中的那几条明细（子行勾的为准）
+ *  - 只勾了子行（父行没勾）→ 该父单 = 带勾中的那几条明细（同上面的子行优先）
+ *  - 父行/子行都没勾 → 该父单不进入新的 declarationRows
+ */
 async function confirmAddPickedDecls() {
-  const existedIds = new Set(approvalDialog.declarationRows.map((r) => String(r.id)))
-  const toAdd = pickDialog.selected.filter((s) => !existedIds.has(String(s.id)))
-  if (toAdd.length === 0) {
-    ElMessage.warning('所选申报单都已在关联列表中，无新增')
-    return
-  }
-
-  // 并行拉每个父申报单的明细，把 auditStatus='approved' 的明细默认带上
   pickDialog.loading = true
   try {
-    const detailResults = await Promise.allSettled(
-      toAdd.map((s) => getDeclarationDetail(s.id))
-    )
-    let okCount = 0
-    toAdd.forEach((s, idx) => {
-      let detailIds: string[] = []
-      const r: any = detailResults[idx]
-      if (r.status === 'fulfilled' && r.value?.data) {
-        const d = r.value.data
-        const households: any[] = (d.households || []).filter((h) => h.auditStatus === 'approved')
-        const facilities: any[] = (d.facilities || []).filter((f) => f.auditStatus === 'approved')
-        detailIds = [...households.map((h) => String(h.id)), ...facilities.map((f) => String(f.id))]
+    // 1) 聚合：pickDialog.selected → Map<parentId, {pickWhole, pickedDetailIds, hasPickedAnyDetail}>
+    const grouped = new Map<string, {
+      parentRow: any
+      pickedDetailIds: string[]
+      hasPickedAnyDetail: boolean
+      pickWhole: boolean
+    }>()
+
+    const picked = pickDialog.selected as any[]
+    for (const row of picked) {
+      if (row._pickKind === 'decl') {
+        const parentId = String(row.id)
+        if (!grouped.has(parentId)) {
+          grouped.set(parentId, {
+            parentRow: row, pickedDetailIds: [], hasPickedAnyDetail: false, pickWhole: true
+          })
+        } else {
+          grouped.get(parentId)!.pickWhole = true
+        }
+      } else {
+        const parentId = String(row._parentId || '')
+        if (!parentId) continue
+        if (!grouped.has(parentId)) {
+          grouped.set(parentId, {
+            parentRow: pickTreeData.value.find((p: any) => String(p._pickKey) === 'decl-' + parentId) || null,
+            pickedDetailIds: [], hasPickedAnyDetail: true, pickWhole: false
+          })
+        }
+        const bucket = grouped.get(parentId)!
+        bucket.hasPickedAnyDetail = true
+        bucket.pickedDetailIds.push(String(row.id))
       }
-      // 兜底：如果后端拉 detail 失败，至少给一个空数组（后续用户可手动"选明细"）
-      approvalDialog.declarationRows.push({
-        id: String(s.id),
-        businessCode: s.businessCode || '',
-        title: s.title || '',
-        amount: typeof s.amount === 'number' ? s.amount : null,
-        detailIds
-      })
-      okCount++
+    }
+
+    // 2) 并行拉 detail → 算最终 detailIds（每个父申报单）
+    const tasks = Array.from(grouped.entries()).map(async ([parentId, bucket]) => {
+      const detailRes: any = await getDeclarationDetail(parentId)
+      const d = detailRes?.data
+      const households: any[] = (d?.households || []).filter((h: any) => h.auditStatus === 'approved')
+      const facilities: any[] = (d?.facilities || []).filter((f: any) => f.auditStatus === 'approved')
+      const allApprovedIds = [
+        ...households.map((h: any) => String(h.id)),
+        ...facilities.map((f: any) => String(f.id))
+      ]
+      let finalDetailIds: string[]
+      if (bucket.hasPickedAnyDetail) {
+        // 显式勾了子明细 → 以勾中的为准；过滤不在 approved 里的脏值
+        finalDetailIds = bucket.pickedDetailIds.filter((did) => allApprovedIds.includes(did))
+      } else {
+        // 只勾了父行（没碰子明细）→ 全量 approved
+        finalDetailIds = allApprovedIds
+      }
+      // 兜底：parentRow 可能只靠父行或只靠子行进来的，两种情况都要能还原父申报单元信息
+      let parentRow = bucket.parentRow
+      if (!parentRow) parentRow = pickDialog.data.find((p: any) => String(p.id) === parentId)
+      if (!parentRow) return null
+      return { parentRow, finalDetailIds }
     })
-    ElMessage.success(`已添加 ${okCount} 条关联申报单（默认带上各单下所有已通过明细，可点卡片上的"选明细"调整）`)
+    const results = await Promise.allSettled(tasks)
+
+    // 3) 全量覆盖 approvalDialog.declarationRows
+    const newRows: ApprovalRowRef[] = []
+    for (const r of results) {
+      if (r.status !== 'fulfilled' || !r.value) continue
+      const item = r.value as any
+      newRows.push({
+        id: String(item.parentRow.id),
+        businessCode: item.parentRow.businessCode || '',
+        title: item.parentRow.title || '',
+        amount: typeof item.parentRow.amount === 'number' ? item.parentRow.amount : null,
+        detailIds: item.finalDetailIds
+      })
+    }
+    approvalDialog.declarationRows = newRows
+
     pickDialog.visible = false
+    ElMessage.success(`已更新关联申报单：${newRows.length} 条，${newRows.reduce((s, r) => s + (r.detailIds?.length || 0), 0)} 条明细`)
+
+    // 4) 自动带出所属乡镇（单乡镇场景才带，多乡镇冲突就保留原值）
+    const existingTown = approvalDialog.form.townCode
+    const newTowns = new Set<string>()
+    for (const p of pickDialog.data) {
+      const pid = String((p as any).id)
+      // 只收集"最终在 newRows 里"的那些父申报单的 townCode
+      if (!newRows.some((r) => r.id === pid)) continue
+      newTowns.add(String((p as any).townCode || ''))
+    }
+    if (!existingTown && newTowns.size === 1) {
+      const firstParent = pickDialog.data.find((p: any) =>
+        newRows.some((r) => r.id === String((p as any).id))
+      ) as any
+      if (firstParent) {
+        approvalDialog.form.townCode = String(firstParent.townCode || '')
+        approvalDialog.form.townName = String(firstParent.townName || '')
+      }
+    }
   } catch {
     ElMessage.error('拉取明细失败，请重试')
   } finally {
     pickDialog.loading = false
-  }
-
-  // 自动带出所属乡镇（仅当当前未设置、或只有一条时；多条且冲突不强行覆盖）
-  const existingTown = approvalDialog.form.townCode
-  const newTowns = new Set(toAdd.map((s) => s.townCode).filter(Boolean))
-  if (!existingTown && newTowns.size === 1) {
-    const first = toAdd[0]
-    approvalDialog.form.townCode = first.townCode
-    approvalDialog.form.townName = first.townName
   }
 }
 

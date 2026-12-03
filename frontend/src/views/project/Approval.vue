@@ -122,7 +122,7 @@
         <el-table-column prop="category" label="项目类别" width="140" show-overflow-tooltip />
         <el-table-column prop="source" label="项目类型" width="120" show-overflow-tooltip />
         <el-table-column label="项目预算（元）" width="150" align="right">
-          <template #default="{ row }">{{ formatMoney(row.budget) }}</template>
+          <template #default="{ row }">{{ formatAmount(row.budget) }}</template>
         </el-table-column>
         <el-table-column prop="leader" label="负责人" width="100" show-overflow-tooltip />
         <el-table-column label="立项日期" width="140">
@@ -172,7 +172,7 @@
               <el-descriptions-item label="项目类型">
                 {{ dictLabel('xiang_mu_lei_xing', viewApproval.projectType) }}
               </el-descriptions-item>
-              <el-descriptions-item label="项目预算">{{ formatMoney(viewApproval.budget) }} 元</el-descriptions-item>
+              <el-descriptions-item label="项目预算">{{ formatAmount(viewApproval.budget) }} 元</el-descriptions-item>
               <el-descriptions-item label="负责人">{{ viewApproval.leader || '-' }}</el-descriptions-item>
               <el-descriptions-item label="提交时间">{{ $formatDate(viewApproval.submitTime) }}</el-descriptions-item>
               <el-descriptions-item label="备注" :span="2">{{ viewApproval.remark || '-' }}</el-descriptions-item>
@@ -271,7 +271,7 @@
                 </template>
               </el-table-column>
               <el-table-column label="申报金额（元）" width="130" align="right">
-                <template #default="{ row }">{{ formatMoney(row.amount) }}</template>
+                <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
               </el-table-column>
               <el-table-column label="所属村组" width="100">
                 <template #default="{ row }">{{ row.villageName || '-' }}</template>
@@ -323,7 +323,7 @@
               <el-descriptions-item label="申报类型">
                 {{ dictLabel('shen_bao_lei_xing', viewDeclare.declareType) || '-' }}
               </el-descriptions-item>
-              <el-descriptions-item label="申报金额">{{ formatMoney(viewDeclare.budget) }} 元</el-descriptions-item>
+              <el-descriptions-item label="申报金额">{{ formatAmount(viewDeclare.budget) }} 元</el-descriptions-item>
               <el-descriptions-item label="申报内容" :span="2">{{ viewDeclare.declareContent || '-' }}</el-descriptions-item>
             </el-descriptions>
             <el-divider content-position="left">申报材料附件</el-divider>
@@ -365,7 +365,7 @@
               <el-table-column prop="targetCode" label="户号/编码" width="140" />
               <el-table-column prop="regionName" label="所属区划" width="120" />
               <el-table-column label="金额（元）" width="130" align="right">
-                <template #default="{ row }">{{ formatMoney(row.amount) }}</template>
+                <template #default="{ row }">{{ formatAmount(row.amount) }}</template>
               </el-table-column>
               <el-table-column prop="remark" label="事项说明" min-width="140" show-overflow-tooltip />
               <el-table-column label="附件" width="110" align="center">
@@ -406,7 +406,7 @@
           <el-descriptions-item label="农户/设施名称">{{ viewDetail.targetName || '-' }}</el-descriptions-item>
           <el-descriptions-item label="户号/编码">{{ viewDetail.targetCode || '-' }}</el-descriptions-item>
           <el-descriptions-item label="所属区划">{{ viewDetail.regionName || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="申报金额">{{ formatMoney(viewDetail.amount) }} 元</el-descriptions-item>
+          <el-descriptions-item label="申报金额">{{ formatAmount(viewDetail.amount) }} 元</el-descriptions-item>
           <el-descriptions-item label="事项说明">{{ viewDetail.remark || '-' }}</el-descriptions-item>
         </el-descriptions>
         <el-divider content-position="left">申报材料附件</el-divider>
@@ -484,306 +484,337 @@
       </template>
     </el-dialog>
 
-    <!-- 编辑弹窗：项目信息（参照图1布局） + 立项资料附件 -->
-    <el-dialog v-model="editVisible" title="编辑立项" width="860px" destroy-on-close class="approval-edit-dialog">
-      <el-form ref="editFormRef" :model="editForm" :rules="editRules" label-width="120px">
+    <!-- ========== 立项编辑弹窗（与申报审核已通过页签新建立项弹窗完全一致） ========== -->
+    <el-dialog
+      v-model="approvalDialog.visible"
+      title="编辑立项申请"
+      width="780px"
+      :close-on-click-modal="false"
+      destroy-on-close
+      append-to-body
+    >
+      <el-form :model="approvalDialog.form" :rules="approvalRules" ref="approvalFormRef" label-width="110px">
         <el-row :gutter="16">
           <el-col :span="12">
-            <el-form-item label="项目编号">
-              <el-input :model-value="editForm.approvalCode" disabled />
+            <el-form-item label="项目编号" prop="approvalCode">
+              <el-input v-model="approvalDialog.form.approvalCode" placeholder="请填写项目编号" maxlength="32" disabled />
             </el-form-item>
           </el-col>
           <el-col :span="12">
             <el-form-item label="项目名称" prop="projectName">
-              <el-input v-model="editForm.projectName" placeholder="请输入项目名称" maxlength="255" />
+              <el-input v-model="approvalDialog.form.projectName" placeholder="请填写立项项目名称" maxlength="255" />
             </el-form-item>
           </el-col>
         </el-row>
         <el-row :gutter="16">
           <el-col :span="12">
             <el-form-item label="项目类型" prop="projectType">
-              <el-select v-model="editForm.projectType" placeholder="请选择项目类型" style="width: 100%" clearable>
-                <el-option
-                  v-for="item in dictOptions('xiang_mu_lei_xing')"
-                  :key="item.dictValue"
-                  :label="item.dictLabel"
-                  :value="item.dictValue"
-                />
+              <el-select v-model="approvalDialog.form.projectType" placeholder="请选择" style="width:100%">
+                <el-option v-for="d in approvalProjectTypeOpts" :key="d.dictValue" :label="d.dictLabel" :value="d.dictValue" />
               </el-select>
             </el-form-item>
           </el-col>
           <el-col :span="12">
             <el-form-item label="项目类别" prop="projectCategory">
-              <el-select v-model="editForm.projectCategory" placeholder="请选择项目类别" style="width: 100%" clearable>
-                <el-option
-                  v-for="item in dictOptions('xiang_mu_lei_bie')"
-                  :key="item.dictValue"
-                  :label="item.dictLabel"
-                  :value="item.dictValue"
-                />
+              <el-select v-model="approvalDialog.form.projectCategory" placeholder="请选择" style="width:100%">
+                <el-option v-for="d in approvalProjectCategoryOpts" :key="d.dictValue" :label="d.dictLabel" :value="d.dictValue" />
               </el-select>
             </el-form-item>
           </el-col>
         </el-row>
         <el-row :gutter="16">
           <el-col :span="12">
-            <el-form-item label="项目预算（元）" prop="budget">
-              <el-input-number
-                v-model="editForm.budget"
-                :min="0"
-                :precision="2"
-                :step="10000"
-                step-strictly
-                placeholder="请输入项目预算"
-                style="width: 100%"
-              />
+            <el-form-item label="项目预算（元）">
+              <el-input-number v-model="approvalDialog.form.budget" :min="0" :precision="2" style="width:100%" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
-            <el-form-item label="负责人" prop="leader">
-              <el-input v-model="editForm.leader" placeholder="选填" maxlength="32" />
+            <el-form-item label="负责人">
+              <el-input v-model="approvalDialog.form.leader" placeholder="选填" />
             </el-form-item>
           </el-col>
         </el-row>
         <el-row :gutter="16">
           <el-col :span="12">
-            <el-form-item label="申报人" prop="applyBy">
-              <el-input v-model="editForm.applyBy" placeholder="选填" maxlength="32" />
+            <el-form-item label="申报人">
+              <el-input v-model="approvalDialog.form.applyBy" placeholder="选填" />
             </el-form-item>
           </el-col>
           <el-col :span="12">
+            <el-form-item label="立项日期">
+              <el-date-picker
+                v-model="approvalDialog.form.establishDate"
+                type="date"
+                placeholder="选填，默认当天"
+                value-format="YYYY-MM-DD"
+                style="width:100%"
+              />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-row :gutter="16">
+          <el-col :span="12">
             <el-form-item label="所属乡镇">
-              <el-input :model-value="editForm.regionName || '-' " disabled />
+              <el-input :model-value="approvalDialog.form.townName" disabled placeholder="自动带出（从申报单提取）" />
             </el-form-item>
           </el-col>
         </el-row>
         <el-form-item label="建设依据" prop="remark">
-          <el-input
-            v-model="editForm.remark"
-            type="textarea"
-            :maxlength="1000"
-            show-word-limit
-            rows="4"
-            placeholder="请填写立项依据 / 必要性 / 预期效果"
-          />
+          <el-input v-model="approvalDialog.form.remark" type="textarea" :rows="3" maxlength="1000" show-word-limit placeholder="请填写立项依据 / 必要性 / 预期效果" />
         </el-form-item>
 
-        <!-- 关联申报单：立项生成时已绑定，编辑阶段仅展示（变更需走申报审核流程） -->
+        <!-- 关联申报单（卡片式，和立项资料附件风格统一） -->
         <el-form-item label="关联申报单">
-          <div class="approval-declaration-list">
-            <div v-for="(item, idx) in editDeclarations" :key="item.id" class="decl-row">
-              <span class="decl-index">#{{ idx + 1 }}</span>
-              <el-input :model-value="item.declareCode || ''" placeholder="申报编号" disabled style="width: 160px" />
-              <el-input :model-value="item.declareName || ''" placeholder="申报标题" disabled style="flex: 1" />
-              <el-input
-                :model-value="item.budget != null ? `¥ ${item.budget}` : ''"
-                disabled
-                style="width: 120px; text-align: right"
-              />
-              <el-button
-                link
-                type="danger"
-                icon="Delete"
-                title="删除该申报单"
-                @click="handleRemoveDeclaration(idx)"
-              />
+          <div class="approval-section">
+            <div class="section-head">
+              <span class="section-title">— 关联申报单 —</span>
+              <el-button link type="primary" size="small" @click="openApprovalDeclPicker">
+                + 新增申报单
+              </el-button>
             </div>
-            <div v-if="!editDeclarations.length" class="decl-empty">暂无关联申报单</div>
-            <el-button
-              link
-              type="primary"
-              size="small"
-              icon="Plus"
-              @click="openDeclPicker"
-            >新增申报单</el-button>
+            <div v-if="approvalDialog.declarationRows.length === 0" class="section-empty">
+              暂无关联申报单，点击右上角"+ 新增申报单"从已通过的申报单中选择
+            </div>
+            <div v-for="(item, idx) in approvalDialog.declarationRows" :key="idx" class="decl-card">
+              <el-input :model-value="`#${idx + 1}`" disabled class="decl-no" />
+              <el-input v-model="item.businessCode" disabled placeholder="申报编号" class="decl-code" />
+              <el-input v-model="item.title" disabled placeholder="申报标题" class="decl-title" />
+              <el-input
+                :model-value="item.amount != null ? `¥ ${formatAmount(item.amount)}` : '—'"
+                disabled
+                class="decl-amount"
+              />
+              <el-tag v-if="item.detailIds?.length" size="small" type="info">已选明细 {{ item.detailIds.length }} 条</el-tag>
+              <el-button link type="primary" size="small" @click="openDetailPicker(idx)">选明细</el-button>
+              <el-button link type="danger" size="small" :icon="Delete" @click="removeApprovalDecl(idx)" />
+            </div>
           </div>
         </el-form-item>
 
-        <!-- 立项资料附件：分隔线标题 + 卡片式多条录入 -->
-        <div class="attachment-section">
-          <el-divider content-position="left" class="attachment-divider">
-            <span class="attachment-divider-title">立项资料附件</span>
-            <el-button link type="primary" icon="Plus" @click="addAttachment">添加附件</el-button>
-          </el-divider>
-
-          <div v-if="!attachmentCards.length" class="attachment-empty">
-            暂无附件，请点击上方「添加附件」
-          </div>
-
-          <div v-for="(card, idx) in attachmentCards" :key="idx" class="attachment-card">
-            <div class="attachment-card-header">
-              <span class="attachment-index">{{ idx + 1 }}</span>
-              <span class="attachment-card-title">附件 #{{ idx + 1 }}</span>
-              <el-button link type="danger" icon="Delete" @click="removeAttachment(idx)">删除</el-button>
+        <!-- 立项资料附件：卡片式 + 三列表头 -->
+        <el-form-item label="立项资料附件">
+          <div class="approval-section">
+            <div class="section-head">
+              <span class="section-title">— 立项资料附件 —</span>
+              <el-button
+                link type="primary" size="small" icon="Plus"
+                @click="addApprovalAttachment"
+              >+ 添加附件</el-button>
             </div>
-            <div class="attachment-card-body">
-              <div class="attachment-field">
-                <label class="attachment-field-label">附件类型</label>
-                <el-select v-model="card.attachmentType" placeholder="请选择类型..." style="width: 100%">
-                  <el-option
-                    v-for="item in dictOptions('li_xiang_fu_jian_lei_xing')"
-                    :key="item.dictValue"
-                    :label="item.dictLabel"
-                    :value="item.dictValue"
-                  />
-                </el-select>
+            <div v-if="approvalDialog.form.attachments.length === 0" class="section-empty">暂无附件，点击右上角"+ 添加附件"即可</div>
+            <div v-for="(row, idx) in approvalDialog.form.attachments" :key="idx" class="att-card">
+              <div class="att-card-head">
+                <span class="att-card-index">{{ idx + 1 }}</span>
+                <span class="att-card-title">附件 #{{ idx + 1 }}</span>
+                <el-button link type="danger" size="small" :icon="Delete" @click="approvalDialog.form.attachments.splice(idx, 1)">删除</el-button>
               </div>
-              <div class="attachment-field">
-                <label class="attachment-field-label">上传附件</label>
-                <el-upload
-                  :auto-upload="false"
-                  :show-file-list="false"
-                  multiple
-                  @change="(file: UploadFile) => handleAttachmentFileChange(file, card)"
-                >
-                  <div class="upload-trigger">
-                    <el-icon><Upload /></el-icon>
-                    <span>点击选择文件...</span>
-                  </div>
-                </el-upload>
-                <div v-if="card.files.length" class="upload-file-list">
-                  <div
-                    v-for="(file, fIdx) in card.files"
-                    :key="`${file.fileName}_${fIdx}`"
-                    class="upload-file-item"
+              <div class="att-card-body">
+                <el-form-item label="附件类型" label-width="72px" class="att-field att-field-type">
+                  <el-select v-model="row.attachmentType" placeholder="请选择类型" style="width:100%">
+                    <el-option v-for="d in approvalAttachmentTypeOpts" :key="d.dictValue" :label="d.dictLabel" :value="d.dictValue" />
+                  </el-select>
+                </el-form-item>
+                <el-form-item label="上传附件" label-width="72px" class="att-field att-field-upload">
+                  <el-upload
+                    :action="fileUploadAction"
+                    :headers="fileUploadHeaders"
+                    :data="{ bizModule: 'approval', bucket: 'archive-formal' }"
+                    :show-file-list="false"
+                    multiple
+                    :before-upload="(file: File) => beforeApprovalAttUpload(file, row)"
+                    :on-success="(res: any) => onApprovalAttUploadSuccess(res, row)"
+                    :on-error="(err: any) => onApprovalAttUploadError(err, row)"
                   >
-                    <el-icon class="upload-file-icon"><Document /></el-icon>
-                    <span
-                      class="upload-file-name upload-file-preview"
-                      :title="file.fileName"
-                      @click="openAttachmentFile(file)"
-                    >{{ file.fileName }}</span>
-                    <el-icon class="upload-file-download" title="下载" @click="openAttachmentFile(file, true)">
-                      <Download />
-                    </el-icon>
-                    <el-icon class="upload-file-remove" @click="removeAttachmentFile(card, fIdx)">
-                      <Close />
-                    </el-icon>
+                    <el-button>
+                      <el-icon><UploadFilled /></el-icon>
+                      {{ row.files.length ? '继续添加文件' : '点击选择文件' }}
+                    </el-button>
+                  </el-upload>
+                  <span v-if="row.uploading" class="att-uploading">正在上传 {{ row.uploading }} 个文件...</span>
+                  <div v-if="row.files.length" class="att-file-list">
+                    <div v-for="(file, fileIdx) in row.files" :key="`${file.fileKey || file.fileName}_${fileIdx}`" class="att-file-item">
+                      <span class="att-fname" :title="file.fileName">✓ {{ file.fileName }}</span>
+                      <el-icon class="att-file-remove" title="移除文件" @click="removeApprovalAttachmentFile(row, fileIdx)"><Close /></el-icon>
+                    </div>
                   </div>
-                </div>
-              </div>
-              <div class="attachment-field">
-                <label class="attachment-field-label">备注</label>
-                <el-input v-model="card.remark" placeholder="选填" maxlength="256" />
+                </el-form-item>
+                <el-form-item label="备注" label-width="72px" class="att-field att-field-remark">
+                  <el-input v-model="row.remark" placeholder="选填" maxlength="200" />
+                </el-form-item>
               </div>
             </div>
           </div>
-        </div>
+        </el-form-item>
       </el-form>
-
       <template #footer>
-        <el-button @click="editVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitLoading" @click="handleSubmit">确定</el-button>
+        <el-button @click="approvalDialog.visible = false">取消</el-button>
+        <el-button type="primary" :loading="approvalDialog.submitting" @click="handleSubmitEdit">保存</el-button>
       </template>
     </el-dialog>
 
-    <!-- 选择申报单弹窗：展示申报审核「已通过」页签数据，支持多选 -->
+    <!-- ========== 选已通过申报单弹窗（给"新增申报单"按钮用） ========== -->
     <el-dialog
-      v-model="declPicker.visible"
-      title="选择申报单"
-      width="880px"
-      append-to-body
+      v-model="pickDialog.visible"
+      title="选择已通过的申报单"
+      width="860px"
+      :close-on-click-modal="false"
       destroy-on-close
+      append-to-body
     >
-      <div class="decl-picker-search">
+      <div class="pick-query-bar">
         <el-input
-          v-model="declPicker.title"
-          placeholder="申报标题"
+          v-model="pickDialog.query.title"
+          placeholder="按申报标题搜索"
           clearable
-          style="width: 220px"
-          @keyup.enter="handleDeclPickerSearch"
+          style="width:240px"
+          @keyup.enter="loadPickDeclarations"
         />
-        <el-button type="primary" icon="Search" @click="handleDeclPickerSearch">查询</el-button>
-        <el-button icon="Refresh" @click="resetDeclPickerSearch">刷新</el-button>
+        <el-select
+          v-model="pickDialog.query.townCode"
+          placeholder="按所属乡镇筛选"
+          clearable
+          style="width:200px"
+        >
+          <el-option v-for="t in townOptions" :key="t.code" :label="t.name" :value="t.code" />
+        </el-select>
+        <el-button type="primary" :loading="pickDialog.loading" @click="loadPickDeclarations">查询</el-button>
+        <el-button @click="resetPickQuery">重置</el-button>
       </div>
 
       <el-table
-        ref="declPickerTableRef"
-        v-loading="declPicker.loading"
-        :data="declPickerRows"
-        border
-        row-key="id"
-        default-expand-all
-        max-height="380"
-        class="decl-picker-table"
-        :row-class-name="declPickerRowClass"
-        @select="handleDeclPickerSelect"
-        @select-all="handleDeclPickerSelectAll"
-        @selection-change="handleDeclPickerSelectionChange"
+        ref="pickTableRef"
+        :data="pickTreeData"
+        :loading="pickDialog.loading"
+        row-key="_pickKey"
+        :tree-props="{ children: '_children', hasChildren: '_children.length > 0' }"
+        height="420"
+        :row-class-name="pickRowClassName"
+        @selection-change="onPickSelectionChange"
       >
-        <el-table-column type="selection" width="48" reserve-selection :selectable="isDeclSelectable" />
-        <el-table-column label="申报编号 / 户号" width="170">
+        <el-table-column type="selection" width="45" :selectable="isPickRowSelectable" />
+        <el-table-column label="申报编号 / 户主" min-width="200">
           <template #default="{ row }">
-            <!-- 二级明细：小标签 + 户号/设施编码，字体比一级小 -->
-            <span v-if="row._isDetail" class="decl-picker-detail-code">
-              <span
-                class="decl-picker-tag"
-                :class="row._detailKind === 'facility' ? 'decl-picker-tag--facility' : 'decl-picker-tag--household'"
-              >
-                <el-icon>
-                  <OfficeBuilding v-if="row._detailKind === 'facility'" />
-                  <UserFilled v-else />
-                </el-icon>
-              </span>
-              <span>{{ row.snapshotHouseholdNo || row.snapshotFacilityCode || '-' }}</span>
-            </span>
-            <span v-else>{{ row.businessCode }}</span>
+            <template v-if="row._pickKind === 'decl'">
+              {{ row.businessCode }}
+              <el-tag v-if="row._forced" size="small" type="primary" effect="plain" style="margin-left:6px">已关联</el-tag>
+            </template>
+            <template v-else>
+              <el-tag
+                size="small"
+                :type="row._pickKind === 'household' ? 'primary' : 'success'"
+                style="margin-right:6px"
+              >{{ row._pickKind === 'household' ? '农户' : '公建' }}</el-tag>
+              {{ row._pickName }}
+            </template>
           </template>
         </el-table-column>
-        <el-table-column label="申报标题 / 明细名称" min-width="180" show-overflow-tooltip>
+        <el-table-column label="申报标题" min-width="180" show-overflow-tooltip>
+          <template #default="{ row }">{{ row._pickKind === 'decl' ? row.title : '' }}</template>
+        </el-table-column>
+        <el-table-column label="所属村组" min-width="140">
+          <template #default="{ row }">{{ row.snapshotRegionName || row.townName || '—' }}</template>
+        </el-table-column>
+        <el-table-column label="金额(元)" width="120" align="right">
           <template #default="{ row }">
-            {{ row._isDetail ? (row.snapshotHeadName || row.snapshotFacilityName || '-') : row.title }}
+            {{ row.amount != null ? `¥ ${formatAmount(row.amount)}` : '—' }}
           </template>
-        </el-table-column>
-        <el-table-column label="申报类别" width="130">
-          <template #default="{ row }">
-            <span v-if="row._isDetail">{{ row._detailKind === 'household' ? '农户' : '公共基础设施' }}</span>
-            <span v-else>{{ dictLabel('shen_bao_lei_bie', row.declarationCategory) || '-' }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="所属乡镇" width="120">
-          <template #default="{ row }">{{ row._isDetail ? (row.snapshotRegionName || '-') : (row.townName || '-') }}</template>
-        </el-table-column>
-        <el-table-column label="申报金额（元）" width="140" align="right">
-          <template #default="{ row }">{{ formatMoney(row.amount) }}</template>
         </el-table-column>
       </el-table>
 
-      <div class="decl-picker-pager">
-        <span class="decl-picker-tip">已选 {{ declPicker.selection.length }} 条明细</span>
+      <div class="pick-pagination">
+        <span class="pick-selected-hint" v-if="pickDialog.selected.length">
+          已选 {{ pickDialog.selected.length }} 条（灰色为已在关联列表中的）
+        </span>
         <el-pagination
-          v-model:current-page="declPicker.pageNum"
-          v-model:page-size="declPicker.pageSize"
-          :total="declPicker.total"
-          :page-sizes="[10, 20, 50]"
-          layout="total, sizes, prev, pager, next"
           background
-          @current-change="loadDeclPicker"
-          @size-change="handleDeclPickerSearch"
+          :current-page="pickDialog.query.pageNum"
+          :page-size="pickDialog.query.pageSize"
+          :page-sizes="[10, 20, 50]"
+          :total="pickDialog.total"
+          layout="total, sizes, prev, pager, next, jumper"
+          @size-change="(s: number) => { pickDialog.query.pageSize = s; loadPickDeclarations() }"
+          @current-change="(p: number) => { pickDialog.query.pageNum = p; loadPickDeclarations() }"
         />
       </div>
 
       <template #footer>
-        <el-button @click="declPicker.visible = false">取消</el-button>
+        <el-button @click="pickDialog.visible = false">取消</el-button>
         <el-button
           type="primary"
-          :disabled="!declPicker.selection.some((row) => row._isDetail)"
-          @click="confirmDeclPicker"
-        >确定（{{ declPicker.selection.filter((row) => row._isDetail).length }}）</el-button>
+          :loading="pickDialog.loading"
+          :disabled="pickDialog.selected.length === 0"
+          @click="confirmAddPickedDecls"
+        >确认添加（{{ pickDialog.selected.length }}）</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- ========== 选明细弹窗（在关联申报单卡片上点"选明细"按钮用） ========== -->
+    <el-dialog
+      v-model="detailPickDialog.visible"
+      title="调整关联明细"
+      width="780px"
+      :close-on-click-modal="false"
+      destroy-on-close
+      append-to-body
+    >
+      <div v-if="detailPickDialog.loading" style="padding:20px;text-align:center;color:#909399">正在加载明细...</div>
+      <template v-else>
+        <div class="detail-pick-head">
+          申报单：{{ detailPickDialog.rowRef?.businessCode || '' }}
+          <span style="margin-left:8px;color:#909399">— {{ detailPickDialog.rowRef?.title || '' }}</span>
+          <el-button link type="primary" size="small" style="margin-left:auto" @click="detailPickCheckAll">全选</el-button>
+          <el-button link type="danger" size="small" @click="detailPickClearAll">清空</el-button>
+        </div>
+        <el-table
+          ref="detailPickTableRef"
+          :data="detailPickDialog.allDetails"
+          height="360"
+          row-key="_pickKey"
+          @selection-change="(rows: any[]) => { detailPickDialog.pickedIds = rows.map((r: any) => String(r._pickKey)) }"
+        >
+          <el-table-column type="selection" width="45" />
+          <el-table-column label="类型" width="90" align="center">
+            <template #default="{ row }">
+              <el-tag size="small" :type="row._pickKind === 'household' ? 'primary' : 'success'">
+                {{ row._pickKind === 'household' ? '农户' : '公建' }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="名称 / 户主" min-width="180">
+            <template #default="{ row }">{{ row._pickName }}</template>
+          </el-table-column>
+          <el-table-column label="所属村组" prop="snapshotRegionName" min-width="140" show-overflow-tooltip />
+          <el-table-column label="金额(元)" width="120" align="right">
+            <template #default="{ row }">¥ {{ formatAmount(row.amount) }}</template>
+          </el-table-column>
+        </el-table>
+        <div class="pick-selected-hint" style="margin-top:8px">
+          当前已选 {{ detailPickDialog.pickedIds.length }} / {{ detailPickDialog.allDetails.length }} 条
+          <span v-if="detailPickDialog.allDetails.length === 0" style="color:#f56c6c">该申报单下暂无已通过的明细</span>
+        </div>
+      </template>
+      <template #footer>
+        <el-button @click="detailPickDialog.visible = false">取消</el-button>
+        <el-button type="primary" :disabled="detailPickDialog.loading" @click="confirmDetailPick">确认保存</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted, nextTick } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules, UploadFile } from 'element-plus'
+import { UploadFilled, Delete, Close } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
 import { getDictByType } from '@/api/dict'
 import type { DictVO } from '@/types/system'
-import { uploadFile as uploadFileToServer, getPresignUrl } from '@/api/file'
-import { getReceivedDeclarationPage } from '@/api/declaration'
+import { getPresignUrl } from '@/api/file'
+import { getRegionList } from '@/api/region'
+import {
+  getReceivedDeclarationPage,
+  getDeclarationDetail
+} from '@/api/declaration'
 import type { DeclarationDetailFull } from '@/api/declaration'
 import {
   getApprovalPage,
@@ -798,7 +829,8 @@ import {
   type ApprovalDetailNode,
   type ApprovalAttachmentVO,
   type ApprovalEditDTO,
-  type ApprovalDeclareSelection
+  type ApprovalDeclareSelection,
+  type ApprovalAttachmentItem
 } from '@/api/approval'
 
 /**
@@ -1051,8 +1083,8 @@ const handleTabChange = () => {
 }
 
 /* ============ 状态与格式化 ============ */
-const formatMoney = (value?: number): string => {
-  if (value === null || value === undefined || Number.isNaN(Number(value))) return '-'
+const formatAmount = (value?: number | string | null): string => {
+  if (value === null || value === undefined || value === '' || Number.isNaN(Number(value))) return '0.00'
   return Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
@@ -1227,437 +1259,525 @@ interface AttachmentEditCard {
   files: AttachmentFileItem[]
 }
 
-const editVisible = ref(false)
-const submitLoading = ref(false)
-const editFormRef = ref<FormInstance>()
-const editForm = reactive({
-  id: '',
-  approvalCode: '',
-  projectName: '',
-  projectCategory: '',
-  projectType: '',
-  projectSource: '',
-  budget: undefined as number | undefined,
-  leader: '',
-  applyBy: '',
-  regionName: '',
-  remark: ''
+// 上传 action / headers（立项附件用 archive-formal 桶）
+const fileUploadAction = '/api/file/upload'
+const fileUploadHeaders = computed(() => {
+  const token = localStorage.getItem('token') || ''
+  return token ? { Authorization: `Bearer ${token}` } : {}
 })
-const attachmentCards = ref<AttachmentEditCard[]>([])
-/** 编辑弹窗展示的关联申报单（立项创建时已绑定，编辑阶段只读） */
-const editDeclarations = ref<ApprovalDeclareNode[]>([])
-/** 本次编辑新增的关联申报单及选中明细（保存时提交后端绑定） */
-const addDeclarations = ref<ApprovalDeclareSelection[]>([])
-/** 本次编辑删除的关联申报单ID（保存时提交后端解绑） */
-const removeDeclarationIds = ref<string[]>([])
 
-/** 选择申报单弹窗的行：一级为申报单，二级为已通过明细（农户/公建） */
-interface DeclPickerRow {
-  id: string
-  businessCode?: string
-  title?: string
-  declarationCategory?: string
-  declarationType?: string
-  townName?: string
-  amount?: number
-  _isDetail?: boolean
-  _detailKind?: 'household' | 'facility'
-  snapshotHouseholdNo?: string
-  snapshotHeadName?: string
-  snapshotFacilityCode?: string
-  snapshotFacilityName?: string
-  snapshotRegionName?: string
-  /** 明细行所属申报单信息（勾选明细后按申报单聚合提交） */
-  _parentDeclarationId?: string
-  _parentBusinessCode?: string
-  _parentTitle?: string
-  _parentCategory?: string
-  _parentType?: string
-  _parentTownName?: string
-  _parentAmount?: number
-  /** 明细真实ID（不带 h_/f_ 前缀） */
-  _detailId?: string
-  children?: DeclPickerRow[]
+/** 附件访问：新窗口时效签名 URL 预览/下载 */
+async function openAttachmentFile(file: { fileKey?: string; bucket?: string; fileName?: string }, download = false) {
+  if (!file?.fileKey) return
+  const bucket = file.bucket || 'archive-formal'
+  const res = await getPresignUrl({ bucket, fileKey: file.fileKey, fileName: file.fileName, download })
+  window.open(res.data as string, '_blank')
 }
 
-/** 选择申报单弹窗：数据来源为申报审核「已通过」页签，支持多选 */
-const declPicker = reactive({
+// ================== 立项编辑弹窗（与申报审核已通过页签新建立项弹窗完全一致） ==================
+const approvalFormRef = ref<FormInstance>()
+const approvalProjectTypeOpts = ref<any[]>([])
+const approvalProjectCategoryOpts = ref<any[]>([])
+const approvalAttachmentTypeOpts = ref<any[]>([])
+
+const approvalRules: FormRules = {
+  projectName: [{ required: true, message: '项目名称必填', trigger: 'blur' }],
+  projectType: [{ required: true, message: '项目类型必填', trigger: 'change' }],
+  projectCategory: [{ required: true, message: '项目类别必填', trigger: 'change' }],
+  remark: [{ required: true, message: '建设依据必填', trigger: 'blur' }]
+}
+
+interface ApprovalRowRef {
+  id: string
+  businessCode: string
+  title: string
+  amount: number | null
+  /** 本次选中的三级明细ID集合 */
+  detailIds?: string[]
+}
+
+/** 一条立项附件卡片可包含多个文件，提交时展开为后端附件记录 */
+interface ApprovalAttachmentCard {
+  attachmentType: string
+  remark: string
+  files: ApprovalAttachmentItem[]
+  uploading: number
+}
+
+const approvalDialog = reactive({
+  visible: false,
+  submitting: false,
+  _approvalId: '' as string,
+  declarationRows: [] as ApprovalRowRef[],
+  form: {
+    approvalCode: '',
+    projectName: '',
+    projectType: '',
+    projectCategory: '',
+    projectSource: '',
+    budget: null as number | null,
+    leader: '',
+    applyBy: '',
+    remark: '',
+    establishDate: '',
+    townCode: '',
+    townName: '',
+    attachments: [] as ApprovalAttachmentCard[]
+  }
+})
+
+function addApprovalAttachment() {
+  approvalDialog.form.attachments.push({ attachmentType: '', remark: '', files: [], uploading: 0 })
+}
+
+function removeApprovalDecl(idx: number) {
+  approvalDialog.declarationRows.splice(idx, 1)
+}
+
+// ========== 明细选择弹窗（在已选申报单卡片上"选明细"按钮） ==========
+const detailPickDialog = reactive({
   visible: false,
   loading: false,
-  records: [] as DeclarationDetailFull[],
-  selection: [] as DeclPickerRow[],
-  total: 0,
-  pageNum: 1,
-  pageSize: 10,
-  title: ''
+  rowIdx: -1,
+  rowRef: null as ApprovalRowRef | null,
+  allDetails: [] as any[],
+  pickedIds: [] as string[],
+  _pickTableRef: null as any
 })
+const detailPickTableRef = ref<any>(null)
 
-/** 树形表格数据：申报单 + 其下已通过明细 */
-const declPickerRows = computed<DeclPickerRow[]>(() =>
-  declPicker.records.map((decl) => ({
-    id: String(decl.id),
-    businessCode: decl.businessCode,
-    title: decl.title,
-    declarationCategory: decl.declarationCategory,
-    declarationType: decl.declarationType,
-    townName: decl.townName,
-    amount: decl.amount,
-    _isDetail: false,
-    children: [
-      ...(decl.households || []).map<DeclPickerRow>((hh) => ({
-        id: `h_${hh.id}`,
-        _isDetail: true,
-        _detailKind: 'household',
-        snapshotHouseholdNo: hh.snapshotHouseholdNo,
-        snapshotHeadName: hh.snapshotHeadName,
-        snapshotRegionName: hh.snapshotRegionName,
-        amount: hh.amount,
-        _parentDeclarationId: String(decl.id),
-        _parentBusinessCode: decl.businessCode,
-        _parentTitle: decl.title,
-        _parentCategory: decl.declarationCategory,
-        _parentType: decl.declarationType,
-        _parentTownName: decl.townName,
-        _parentAmount: decl.amount,
-        _detailId: String(hh.id)
+async function openDetailPicker(idx: number) {
+  const rowRef = approvalDialog.declarationRows[idx]
+  if (!rowRef?.id) { ElMessage.warning('申报单 ID 缺失，无法选明细'); return }
+  detailPickDialog.rowIdx = idx
+  detailPickDialog.rowRef = rowRef
+  detailPickDialog.loading = true
+  detailPickDialog.visible = true
+  try {
+    const res: any = await getDeclarationDetail(rowRef.id)
+    const d = res?.data
+    const households: any[] = (d?.households || []).filter((h) => h.auditStatus === 'approved')
+    const facilities: any[] = (d?.facilities || []).filter((f) => f.auditStatus === 'approved')
+    detailPickDialog.allDetails = [
+      ...households.map((h) => ({
+        ...h,
+        _pickKey: 'h-' + h.id,
+        _pickKind: 'household',
+        _pickName: h.snapshotHeadName || `农户#${h.id}`
       })),
-      ...(decl.facilities || []).map<DeclPickerRow>((pf) => ({
-        id: `f_${pf.id}`,
-        _isDetail: true,
-        _detailKind: 'facility',
-        snapshotFacilityCode: pf.snapshotFacilityCode,
-        snapshotFacilityName: pf.snapshotFacilityName,
-        snapshotRegionName: pf.snapshotRegionName,
-        amount: pf.amount,
-        _parentDeclarationId: String(decl.id),
-        _parentBusinessCode: decl.businessCode,
-        _parentTitle: decl.title,
-        _parentCategory: decl.declarationCategory,
-        _parentType: decl.declarationType,
-        _parentTownName: decl.townName,
-        _parentAmount: decl.amount,
-        _detailId: String(pf.id)
+      ...facilities.map((f) => ({
+        ...f,
+        _pickKey: 'f-' + f.id,
+        _pickKind: 'public_facility',
+        _pickName: f.snapshotFacilityName || `公建#${f.id}`
       }))
     ]
-  }))
-)
-
-/** 立项粒度到三级明细：勾选明细行，同一申报单可分多次立项 */
-const isDeclSelectable = (_row: DeclPickerRow) => true
-
-/** 选择弹窗二级明细行：字体比一级更小 */
-const declPickerRowClass = ({ row }: { row: DeclPickerRow }) =>
-  row._isDetail ? 'decl-picker-detail-row' : ''
-
-/** 申报单行勾选锁标记：避免程序化 toggle 触发递归 */
-const selectingByParent = ref(false)
-const declPickerTableRef = ref<any>(null)
-
-/**
- * 行勾选：
- *  - 父申报单行：全量勾/全量取消其 children；父行自身不入 selection，避免后端收到无效行。
- *  - 子明细行：保留原生行为，不联动父行状态（允许多次立项时只勾部分明细）。
- */
-const handleDeclPickerSelect = (selection: DeclPickerRow[], row: DeclPickerRow) => {
-  if (selectingByParent.value) return
-  if (!row || row._isDetail) return
-  // row 是父行 → 批量切换 children
-  const children = row.children || []
-  if (children.length === 0) {
-    // 无明细的空壳申报单，取消父行选中，避免底部出现"0 条明细"
-    selectingByParent.value = true
-    declPickerTableRef.value?.toggleRowSelection(row, false)
-    selectingByParent.value = false
-    return
+    // 初始勾选 = 已保存的 detailIds 全部匹配上
+    const existingKeys = new Set((rowRef.detailIds || []).map((did) => {
+      const hitHousehold = households.find((h) => String(h.id) === String(did))
+      if (hitHousehold) return 'h-' + hitHousehold.id
+      const hitFacility = facilities.find((f) => String(f.id) === String(did))
+      if (hitFacility) return 'f-' + hitFacility.id
+      return null
+    }).filter((k): k is string => !!k))
+    detailPickDialog.pickedIds = [...existingKeys]
+    nextTick(() => {
+      const t = detailPickTableRef.value
+      if (t) {
+        t.clearSelection()
+        detailPickDialog.allDetails.forEach((r: any) => {
+          if (existingKeys.has(r._pickKey)) t.toggleRowSelection(r, true)
+        })
+      }
+    })
+  } catch {
+    ElMessage.error('加载明细失败，请重试')
+    detailPickDialog.visible = false
+  } finally {
+    detailPickDialog.loading = false
   }
-  const selectedIds = new Set(selection.filter((r) => r._isDetail).map((r) => r.id))
-  const allSelected = children.every((c) => selectedIds.has(c.id))
-  selectingByParent.value = true
-  const newState = !allSelected // 父行被勾选 → 原本没全选；父行被取消 → 原本全选
-  children.forEach((c) => declPickerTableRef.value?.toggleRowSelection(c, newState))
-  // 父行自身不入 selection（后端只吃明细，父行保留在 selection 会让确认按钮统计错位）
-  declPickerTableRef.value?.toggleRowSelection(row, false)
-  selectingByParent.value = false
+}
+function detailPickCheckAll() {
+  const t = detailPickTableRef.value
+  if (t) {
+    t.clearSelection()
+    detailPickDialog.allDetails.forEach((r: any) => t.toggleRowSelection(r, true))
+  }
+}
+function detailPickClearAll() {
+  const t = detailPickTableRef.value
+  if (t) t.clearSelection()
+}
+function confirmDetailPick() {
+  const rowRef = detailPickDialog.rowRef
+  if (!rowRef) { detailPickDialog.visible = false; return }
+  const pickedDetailIds = detailPickDialog.allDetails
+    .filter((r: any) => detailPickDialog.pickedIds.includes(r._pickKey))
+    .map((r: any) => String(r.id))
+  rowRef.detailIds = pickedDetailIds
+  detailPickDialog.visible = false
+  ElMessage.success(`已更新：${pickedDetailIds.length} 条明细`)
 }
 
-/** 表头全选：只对明细行生效，父行不纳入 selection */
-const handleDeclPickerSelectAll = (selection: DeclPickerRow[]) => {
-  if (selectingByParent.value) return
-  const detailOnly = selection.filter((r) => r._isDetail)
-  selectingByParent.value = true
-  declPickerTableRef.value?.clearSelection?.()
-  detailOnly.forEach((r) => declPickerTableRef.value?.toggleRowSelection(r, true))
-  selectingByParent.value = false
-}
+// ========== 选单弹窗（从已通过的申报单里选关联申报单 / 明细） ==========
+const pickDialog = reactive({
+  visible: false,
+  loading: false,
+  data: [] as any[],
+  total: 0,
+  selected: [] as any[],
+  query: { pageNum: 1, pageSize: 10, title: '', townCode: '' }
+})
+const pickTableRef = ref<any>(null)
+const townOptions = ref<Array<{ code: string; name: string }>>([])
 
-/** selection 变更：过滤掉被强制清除的父行，保证 declPicker.selection 永远只含明细 */
-const handleDeclPickerSelectionChange = (rows: DeclPickerRow[]) => {
-  declPicker.selection = rows.filter((r) => r._isDetail)
-}
+/** 从 approvalDialog.declarationRows 里提取已关联明细ID Set → 回填默认勾选 */
+const alreadyPickedDetailIds = computed(() => {
+  const s = new Set<string>()
+  for (const r of approvalDialog.declarationRows) {
+    for (const did of (r.detailIds || [])) s.add(String(did))
+  }
+  return s
+})
 
-const editRules: FormRules = {
-  projectName: [{ required: true, message: '请输入项目名称', trigger: 'blur' }],
-  projectType: [{ required: true, message: '请选择项目类型', trigger: 'change' }],
-  projectCategory: [{ required: true, message: '请选择项目类别', trigger: 'change' }],
-  remark: [{ required: true, message: '请填写建设依据', trigger: 'blur' }]
-}
-
-const groupAttachmentsToCards = (list: ApprovalAttachmentVO[]): AttachmentEditCard[] => {
-  const cards: AttachmentEditCard[] = []
-  const index = new Map<string, AttachmentEditCard>()
-  for (const item of list) {
-    const key = `${item.attachmentType ?? ''}|${item.remark ?? ''}`
-    let card = index.get(key)
-    if (!card) {
-      card = { attachmentType: item.attachmentType ?? '', remark: item.remark ?? '', files: [] }
-      index.set(key, card)
-      cards.push(card)
+const pickTreeData = computed<any[]>(() => {
+  return pickDialog.data.map((p: any) => {
+    const node: any = { ...p, _pickKind: 'decl', _pickKey: 'decl-' + p.id }
+    const children: any[] = []
+    if (p.declarationCategory === '1' && (p.households?.length || p.householdsDetails?.length)) {
+      const list = p.households || p.householdsDetails || []
+      for (const h of list) {
+        if (String(h.auditStatus) !== 'approved') continue
+        children.push({ ...h, _pickKind: 'household', _pickKey: 'h-' + h.id, _pickName: h.snapshotHeadName || `农户#${h.id}`, _parentId: String(p.id) })
+      }
+    } else if (p.declarationCategory === '2' && (p.facilities?.length || p.facilitiesDetails?.length)) {
+      const list = p.facilities || p.facilitiesDetails || []
+      for (const f of list) {
+        if (String(f.auditStatus) !== 'approved') continue
+        children.push({ ...f, _pickKind: 'public_facility', _pickKey: 'f-' + f.id, _pickName: f.snapshotFacilityName || `公建#${f.id}`, _parentId: String(p.id) })
+      }
     }
-    if (item.fileName) {
-      card.files.push({
-        id: item.id,
-        fileName: item.fileName,
-        fileKey: item.fileKey,
-        bucket: item.bucket,
-        fileSize: item.fileSize
+    node._children = children
+    return node
+  })
+})
+
+function isPickRowSelectable(_row: any) { return true }
+
+/** 强制注入的"已关联"父申报单行底色高亮，方便用户一眼认出、决定要不要取消勾选 */
+function pickRowClassName({ row }: { row: any }) {
+  if (row?._pickKind === 'decl' && row?._forced) return 'pick-forced-row'
+  return ''
+}
+
+function openApprovalDeclPicker() {
+  pickDialog.visible = true
+  pickDialog.query.pageNum = 1
+  pickDialog.query.pageSize = 10
+  pickDialog.query.title = ''
+  pickDialog.query.townCode = ''
+  pickDialog.selected = []
+  if (townOptions.value.length === 0) {
+    getRegionList().then((r: any) => {
+      townOptions.value = (r?.data || []).map((v: any) => ({ code: v.code || v.regionCode, name: v.name || v.regionName }))
+    }).catch(() => { /* noop */ })
+  }
+  loadPickDeclarations()
+}
+function resetPickQuery() {
+  pickDialog.query.title = ''
+  pickDialog.query.townCode = ''
+  pickDialog.query.pageNum = 1
+  loadPickDeclarations()
+}
+
+async function loadPickDeclarations() {
+  pickDialog.loading = true
+  try {
+    const params: any = { pageNum: pickDialog.query.pageNum, pageSize: pickDialog.query.pageSize, status: 'approved' }
+    if (pickDialog.query.title?.trim()) params.title = pickDialog.query.title.trim()
+    if (pickDialog.query.townCode) params.townCode = pickDialog.query.townCode
+    const res: any = await getReceivedDeclarationPage(params)
+    const pageRecords: any[] = (res.data?.records as any) || []
+    pickDialog.total = res.data?.total || 0
+
+    // ========== 关键：把本立项已关联的父申报单强制并入 pickDialog.data 头部 ==========
+    // 原因：分页接口只能返回已通过列表的某一页；如果已关联的某个申报单在别的页，
+    // 用户根本看不到 → 没法取消勾选移除。这里用 approvalDialog.declarationRows 做兜底。
+    const byPageId = new Map<string, any>()
+    for (const p of pageRecords) byPageId.set(String(p.id), p)
+    const forcedParents: any[] = []
+    for (const row of approvalDialog.declarationRows) {
+      const did = String(row.id || '')
+      if (!did || byPageId.has(did)) continue
+      // approvalDialog.declarationRows 里只有 businessCode/title/amount 这些摘要字段，
+      // 这里先构造最小可用的占位对象，后面再统一拉完整明细。
+      forcedParents.push({
+        id: did,
+        businessCode: row.businessCode,
+        title: row.title,
+        amount: row.amount,
+        declarationCategory: '',  // 稍后拉 detail 后会补
+        declarationType: '',
+        townCode: '',
+        townName: '',
+        _forced: true  // 标记，用于 UI 高亮提示这是"已关联"的
       })
     }
+    pickDialog.data = [...forcedParents, ...pageRecords]
+
+    // ========== 统一拉完整明细（包含强制注入的） ==========
+    const detailResults = await Promise.allSettled(
+      pickDialog.data.map((d: any) => getDeclarationDetail(String(d.id)))
+    )
+    pickDialog.data.forEach((p: any, idx: number) => {
+      const r: any = detailResults[idx]
+      if (r.status === 'fulfilled' && r.value?.data) {
+        const dd = r.value.data
+        // 强制注入的占位对象需要从 detail 里补齐 declarationCategory
+        if (!p.declarationCategory) p.declarationCategory = dd.declarationCategory || ''
+        if (!p.title) p.title = dd.title || ''
+        if (p.amount == null) p.amount = dd.amount
+        if (!p.townCode) p.townCode = dd.townCode || dd.regionCode || ''
+        if (!p.townName) p.townName = dd.townName || dd.regionName || ''
+        if (p.declarationCategory === '1') p.households = dd.households || []
+        else if (p.declarationCategory === '2') p.facilities = dd.facilities || []
+      }
+    })
+
+    // ========== 默认回填已关联明细（只勾子行，不勾父行避免误伤） ==========
+    nextTick(() => {
+      const t = pickTableRef.value
+      if (!t) return
+      t.clearSelection()
+      for (const p of pickTreeData.value) {
+        if (p._children?.length) {
+          for (const c of p._children) {
+            if (alreadyPickedDetailIds.value.has(String(c.id))) t.toggleRowSelection(c, true)
+          }
+        }
+      }
+      pickDialog.selected = t.getSelectionRows?.() || []
+    })
+  } finally {
+    pickDialog.loading = false
   }
-  return cards
 }
 
-const openEdit = async (row: DisplayRow) => {
+function onPickSelectionChange(rows: any[]) {
+  pickDialog.selected = rows
+}
+
+async function confirmAddPickedDecls() {
+  pickDialog.loading = true
+  try {
+    const grouped = new Map<string, { parentRow: any; pickedDetailIds: string[]; hasPickedAnyDetail: boolean; pickWhole: boolean }>()
+    const picked = pickDialog.selected as any[]
+    for (const row of picked) {
+      if (row._pickKind === 'decl') {
+        const parentId = String(row.id)
+        if (!grouped.has(parentId)) grouped.set(parentId, { parentRow: row, pickedDetailIds: [], hasPickedAnyDetail: false, pickWhole: true })
+        else grouped.get(parentId)!.pickWhole = true
+      } else {
+        const parentId = String(row._parentId || '')
+        if (!parentId) continue
+        if (!grouped.has(parentId)) grouped.set(parentId, { parentRow: pickTreeData.value.find((p: any) => String(p._pickKey) === 'decl-' + parentId) || null, pickedDetailIds: [], hasPickedAnyDetail: true, pickWhole: false })
+        const bucket = grouped.get(parentId)!
+        bucket.hasPickedAnyDetail = true
+        bucket.pickedDetailIds.push(String(row.id))
+      }
+    }
+
+    const tasks = Array.from(grouped.entries()).map(async ([parentId, bucket]) => {
+      const detailRes: any = await getDeclarationDetail(parentId)
+      const d = detailRes?.data
+      const households: any[] = (d?.households || []).filter((h: any) => h.auditStatus === 'approved')
+      const facilities: any[] = (d?.facilities || []).filter((f: any) => f.auditStatus === 'approved')
+      const allApprovedIds = [...households.map((h: any) => String(h.id)), ...facilities.map((f: any) => String(f.id))]
+      let finalDetailIds: string[]
+      if (bucket.hasPickedAnyDetail) finalDetailIds = bucket.pickedDetailIds.filter((did) => allApprovedIds.includes(did))
+      else finalDetailIds = allApprovedIds
+      let parentRow = bucket.parentRow
+      if (!parentRow) parentRow = pickDialog.data.find((p: any) => String(p.id) === parentId)
+      if (!parentRow) return null
+      return { parentRow, finalDetailIds }
+    })
+    const results = await Promise.allSettled(tasks)
+
+    const newRows: ApprovalRowRef[] = []
+    for (const r of results) {
+      if (r.status !== 'fulfilled' || !r.value) continue
+      const item = r.value as any
+      newRows.push({
+        id: String(item.parentRow.id),
+        businessCode: item.parentRow.businessCode || '',
+        title: item.parentRow.title || '',
+        amount: typeof item.parentRow.amount === 'number' ? item.parentRow.amount : null,
+        detailIds: item.finalDetailIds
+      })
+    }
+    approvalDialog.declarationRows = newRows
+
+    pickDialog.visible = false
+    const detailTotal = newRows.reduce((s, r) => s + (r.detailIds?.length || 0), 0)
+    ElMessage.success(`已更新关联申报单：${newRows.length} 条，${detailTotal} 条明细`)
+
+    // 自动带出所属乡镇
+    const existingTown = approvalDialog.form.townCode
+    const newTowns = new Set<string>()
+    for (const p of pickDialog.data) {
+      const pid = String((p as any).id)
+      if (!newRows.some((r) => r.id === pid)) continue
+      newTowns.add(String((p as any).townCode || ''))
+    }
+    if (!existingTown && newTowns.size === 1) {
+      const firstParent = pickDialog.data.find((p: any) => newRows.some((r) => r.id === String((p as any).id))) as any
+      if (firstParent) {
+        approvalDialog.form.townCode = String(firstParent.townCode || '')
+        approvalDialog.form.townName = String(firstParent.townName || '')
+      }
+    }
+  } catch {
+    ElMessage.error('拉取明细失败，请重试')
+  } finally {
+    pickDialog.loading = false
+  }
+}
+
+// ========== 立项附件上传 ==========
+function beforeApprovalAttUpload(file: File, row: ApprovalAttachmentCard) {
+  if (file.size > 50 * 1024 * 1024) { ElMessage.warning('单个附件不能超过 50MB'); return false }
+  row.uploading += 1
+  return true
+}
+function onApprovalAttUploadSuccess(res: any, row: ApprovalAttachmentCard) {
+  row.uploading = Math.max(0, row.uploading - 1)
+  if (res?.code !== 200 || !res?.data) { ElMessage.error(res?.msg || '上传失败'); return }
+  row.files.push({ fileKey: res.data.fileKey, bucket: res.data.bucket || 'archive-formal', fileName: res.data.fileName || res.data.originalName || '', fileSize: res.data.fileSize })
+  ElMessage.success('上传成功')
+}
+function onApprovalAttUploadError(err: any, row: ApprovalAttachmentCard) {
+  row.uploading = Math.max(0, row.uploading - 1)
+  ElMessage.error('上传失败：' + (err?.message || '请重试'))
+}
+function removeApprovalAttachmentFile(row: ApprovalAttachmentCard, fileIdx: number) {
+  row.files.splice(fileIdx, 1)
+}
+
+// ========== 打开编辑弹窗：从后端 ApprovalVO 回填到 approvalDialog ==========
+async function openEdit(row: DisplayRow) {
   const approval = row.raw as ApprovalVO
-  Object.assign(editForm, {
-    id: approval.id,
-    approvalCode: approval.approvalCode ?? '',
-    projectName: approval.projectName,
-    projectCategory: approval.projectCategory ?? '',
-    projectType: approval.projectType ?? '',
-    projectSource: approval.projectSource ?? '',
-    budget: approval.budget,
-    leader: approval.leader ?? '',
-    applyBy: approval.applyBy ?? '',
-    regionName: approval.regionName ?? '',
-    remark: approval.remark ?? ''
-  })
-  editDeclarations.value = approval.children || []
-  addDeclarations.value = []
-  removeDeclarationIds.value = []
-  declPicker.visible = false
-  declPicker.selection = []
-  attachmentCards.value = []
-  const res = await getApprovalAttachments(approval.id)
-  // 编辑弹窗只维护项目级立项资料附件，申报材料附件（declareId 非空）由申报模块管理
-  attachmentCards.value = groupAttachmentsToCards((res.data || []).filter((item) => !item.declareId))
-  editVisible.value = true
+  // 准备字典（懒加载）
+  if (approvalProjectTypeOpts.value.length === 0) getDictByType('xiang_mu_lei_xing').then((r: any) => { approvalProjectTypeOpts.value = r?.data || [] })
+  if (approvalProjectCategoryOpts.value.length === 0) getDictByType('xiang_mu_lei_bie').then((r: any) => { approvalProjectCategoryOpts.value = r?.data || [] })
+  if (approvalAttachmentTypeOpts.value.length === 0) getDictByType('li_xiang_fu_jian_lei_xing').then((r: any) => { approvalAttachmentTypeOpts.value = r?.data || [] })
+
+  approvalDialog._approvalId = approval.id
+  approvalDialog.form.approvalCode = approval.approvalCode ?? ''
+  approvalDialog.form.projectName = approval.projectName
+  approvalDialog.form.projectType = approval.projectType ?? ''
+  approvalDialog.form.projectCategory = approval.projectCategory ?? ''
+  approvalDialog.form.projectSource = approval.projectSource ?? ''
+  approvalDialog.form.budget = approval.budget ?? null
+  approvalDialog.form.leader = approval.leader ?? ''
+  approvalDialog.form.applyBy = approval.applyBy ?? ''
+  approvalDialog.form.remark = approval.remark ?? ''
+  approvalDialog.form.townCode = approval.regionCode ?? ''
+  approvalDialog.form.townName = approval.regionName ?? ''
+  approvalDialog.form.establishDate = ''
+  approvalDialog.form.attachments = []
+
+  // 关联申报单：从 ApprovalVO.children 提取
+  approvalDialog.declarationRows = (approval.children || []).map((node: ApprovalDeclareNode) => ({
+    id: String(node.declarationId || node.id),
+    businessCode: node.declareCode || '',
+    title: node.declareName,
+    amount: node.budget ?? null,
+    detailIds: (node.children || []).map((d: ApprovalDetailNode) => String(d.id))
+  }))
+
+  // 附件：拉后端 + 按 (type + remark) 分组 → ApprovalAttachmentCard[]
+  const attRes = await getApprovalAttachments(approval.id)
+  const cardMap = new Map<string, ApprovalAttachmentCard>()
+  for (const item of (attRes.data || []).filter((a: ApprovalAttachmentVO) => !a.declareId)) {
+    const key = `${item.attachmentType ?? ''}|${item.remark ?? ''}`
+    let card = cardMap.get(key)
+    if (!card) {
+      card = { attachmentType: item.attachmentType ?? '', remark: item.remark ?? '', files: [], uploading: 0 }
+      cardMap.set(key, card)
+      approvalDialog.form.attachments.push(card)
+    }
+    if (item.fileName) {
+      // 已有的后端附件 id 保留（放在 ApprovalAttachmentItem 里走 updateApproval 的 attachments 数组会自动带上 id）
+      card.files.push({ id: item.id, fileKey: item.fileKey!, bucket: item.bucket!, fileName: item.fileName!, fileSize: item.fileSize })
+    }
+  }
+
+  pickDialog.visible = false
+  detailPickDialog.visible = false
+  approvalDialog.visible = true
+  nextTick(() => approvalFormRef.value?.clearValidate())
 }
 
-/** 删除关联申报单：二次确认后本地移除，保存时提交后端解绑并把明细回退为已通过 */
-const handleRemoveDeclaration = async (idx: number) => {
-  const item = editDeclarations.value[idx]
-  if (!item) return
+// ========== 保存编辑 ==========
+async function handleSubmitEdit() {
+  if (!approvalFormRef.value) return
+  const valid = await approvalFormRef.value.validate().catch(() => false)
+  if (!valid) return
+  if (approvalDialog.declarationRows.length === 0) { ElMessage.warning('至少要有一条关联申报单'); return }
+  if (approvalDialog.form.attachments.some((a) => a.uploading > 0)) { ElMessage.warning('附件正在上传，请等待全部文件上传完成'); return }
+  if (approvalDialog.form.attachments.some((a) => a.attachmentType && a.files.length === 0)) { ElMessage.warning('附件行已选类型但未上传文件，请补传或删除该行'); return }
+
+  const detailTotal = approvalDialog.declarationRows.reduce((sum, r) => sum + (r.detailIds?.length || 0), 0)
   try {
     await ElMessageBox.confirm(
-      `确认删除关联申报单「${item.declareName || item.declareCode || ''}」？删除后需点击「确定」保存才会生效。`,
-      '删除关联申报单',
-      { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' }
+      `确认保存立项「${approvalDialog.form.projectName}」？\n本次关联 ${approvalDialog.declarationRows.length} 条申报单、${detailTotal} 条明细。`,
+      '保存确认',
+      { type: 'warning', confirmButtonText: '确认保存', cancelButtonText: '取消' }
     )
-  } catch {
-    return
-  }
-  const declId = String(item.declarationId ?? '')
-  const addIdx = addDeclarations.value.findIndex((d) => d.declarationId === declId)
-  if (addIdx >= 0) {
-    // 本次新增、尚未保存的直接从待新增列表移除
-    addDeclarations.value.splice(addIdx, 1)
-  } else if (declId) {
-    if (!removeDeclarationIds.value.includes(declId)) {
-      removeDeclarationIds.value.push(declId)
-    }
-  } else {
-    ElMessage.warning('该申报单缺少来源信息，无法删除')
-    return
-  }
-  editDeclarations.value.splice(idx, 1)
-  ElMessage.success('已删除，保存后生效')
-}
+  } catch { return }
 
-/** 已关联（含本次新增）的申报单ID集合，选择弹窗中不再展示 */
-const linkedDeclarationIds = computed(() => new Set<string>([
-  ...editDeclarations.value.map((item) => String(item.declarationId ?? '')),
-  ...addDeclarations.value.map((item) => item.declarationId)
-]))
-
-/** 打开选择申报单弹窗 */
-const openDeclPicker = () => {
-  declPicker.visible = true
-  declPicker.title = ''
-  declPicker.pageNum = 1
-  declPicker.selection = []
-  loadDeclPicker()
-}
-
-/** 加载「申报审核 → 已通过」页签数据，过滤掉已关联的 */
-const loadDeclPicker = async () => {
-  declPicker.loading = true
+  approvalDialog.submitting = true
   try {
-    const res: any = await getReceivedDeclarationPage({
-      pageNum: declPicker.pageNum,
-      pageSize: declPicker.pageSize,
-      status: 'approved',
-      title: declPicker.title.trim() || undefined
-    })
-    const excludes = linkedDeclarationIds.value
-    declPicker.records = ((res?.data?.records || []) as unknown as DeclarationDetailFull[])
-      .filter((decl) => !excludes.has(String(decl.id)))
-    declPicker.total = res?.data?.total || 0
-  } finally {
-    declPicker.loading = false
-  }
-}
-
-const handleDeclPickerSearch = () => {
-  declPicker.pageNum = 1
-  loadDeclPicker()
-}
-
-const resetDeclPickerSearch = () => {
-  declPicker.title = ''
-  handleDeclPickerSearch()
-}
-
-/** 确认选择：按申报单聚合选中明细后追加，随编辑保存一起提交 */
-const confirmDeclPicker = () => {
-  const rows = declPicker.selection.filter((row) => row._isDetail && row._parentDeclarationId)
-  if (!rows.length) {
-    ElMessage.warning('请先选择申报明细')
-    return
-  }
-  // 同一申报单可分多次立项：一次只提交本次勾选的明细
-  const grouped = new Map<string, DeclPickerRow[]>()
-  rows.forEach((row) => {
-    const declarationId = String(row._parentDeclarationId)
-    const list = grouped.get(declarationId) || []
-    list.push(row)
-    grouped.set(declarationId, list)
-  })
-  let added = 0
-  grouped.forEach((details, declarationId) => {
-    if (addDeclarations.value.some((item) => item.declarationId === declarationId)) return
-    const first = details[0]
-    editDeclarations.value.push({
-      id: declarationId,
-      declarationId,
-      approvalId: editForm.id,
-      declareCode: first._parentBusinessCode,
-      declareName: first._parentTitle || '',
-      declareCategory: first._parentCategory,
-      declareType: first._parentType,
-      townName: first._parentTownName,
-      budget: first._parentAmount
-    })
-    addDeclarations.value.push({
-      declarationId,
-      detailIds: details.map((row) => String(row._detailId))
-    })
-    // 若之前删过同一条，重新选择后撤销删除标记
-    const removedIdx = removeDeclarationIds.value.indexOf(declarationId)
-    if (removedIdx >= 0) removeDeclarationIds.value.splice(removedIdx, 1)
-    added++
-  })
-  declPicker.visible = false
-  declPicker.selection = []
-  ElMessage.success(`已添加 ${added} 条关联申报单（${rows.length} 条明细）`)
-}
-
-const addAttachment = () => {
-  attachmentCards.value.push({ attachmentType: '', remark: '', files: [] })
-}
-
-const removeAttachment = (idx: number) => {
-  attachmentCards.value.splice(idx, 1)
-}
-
-/** 选择附件文件：支持多选，相同文件允许多次上传；选中后立即上传到 MinIO 正式归档桶 */
-const handleAttachmentFileChange = async (uploadFile: UploadFile, card: AttachmentEditCard) => {
-  const raw = uploadFile.raw
-  if (!raw) return
-  try {
-    const res = await uploadFileToServer(raw)
-    card.files.push({
-      fileName: res.data.fileName,
-      fileKey: res.data.fileKey,
-      bucket: res.data.bucket,
-      fileSize: res.data.fileSize
-    })
-  } catch {
-    // 上传失败提示由 axios 拦截器统一处理
-  }
-}
-
-const removeAttachmentFile = (card: AttachmentEditCard, idx: number) => {
-  card.files.splice(idx, 1)
-}
-
-/** 预览/下载附件：通过时效签名URL在新标签页打开 */
-const openAttachmentFile = async (file: AttachmentFileItem, download = false) => {
-  if (!file.fileKey || !file.bucket) {
-    ElMessage.warning('该附件无实际文件，无法预览/下载')
-    return
-  }
-  const res = await getPresignUrl({
-    bucket: file.bucket,
-    fileKey: file.fileKey,
-    fileName: file.fileName,
-    download
-  })
-  window.open(res.data, '_blank')
-}
-
-const handleSubmit = async () => {
-  if (!editFormRef.value) return
-  const valid = await editFormRef.value.validate().catch(() => false)
-  if (!valid) return
-  const attachments = attachmentCards.value.flatMap((card) =>
-    card.files.map((file) => ({
-      id: file.id,
-      attachmentType: card.attachmentType,
-      fileName: file.fileName,
-      fileKey: file.fileKey,
-      bucket: file.bucket,
-      fileSize: file.fileSize,
-      remark: card.remark
+    // 1) 附件从 ApprovalAttachmentCard[] 展开成后端格式
+    const attachments = approvalDialog.form.attachments.flatMap((card) =>
+      card.files.map((file) => ({
+        id: (file as any).id,   // 已存在的后端附件 id，没有就是 undefined（新增）
+        attachmentType: card.attachmentType,
+        fileName: file.fileName,
+        fileKey: file.fileKey,
+        bucket: file.bucket,
+        fileSize: file.fileSize,
+        remark: card.remark
+      }))
+    )
+    // 2) 申报单变化：后端 updateApproval 只收 addDeclarations / removeDeclarationIds
+    //    已有关联但明细没变化的不用提交；明细变了的也走 addDeclarations 全量覆盖（后端会 upsert）
+    //    为简化，这里把全部 declarationRows 都当成 "新增覆盖" 提交（后端 upsert 幂等）
+    const addDeclarations = approvalDialog.declarationRows.map((r) => ({
+      declarationId: r.id,
+      detailIds: r.detailIds ? [...r.detailIds] : undefined
     }))
-  )
-  const payload: ApprovalEditDTO = {
-    id: editForm.id,
-    projectName: editForm.projectName,
-    projectCategory: editForm.projectCategory,
-    projectType: editForm.projectType,
-    projectSource: editForm.projectSource,
-    budget: editForm.budget,
-    leader: editForm.leader,
-    applyBy: editForm.applyBy,
-    remark: editForm.remark,
-    attachments,
-    addDeclarations: addDeclarations.value.length
-      ? addDeclarations.value.map((item) => ({
-          declarationId: item.declarationId,
-          detailIds: item.detailIds ? [...item.detailIds] : undefined
-        }))
-      : undefined,
-    removeDeclarationIds: removeDeclarationIds.value.length ? [...removeDeclarationIds.value] : undefined
-  }
-  submitLoading.value = true
-  try {
+
+    const payload: any = {
+      id: approvalDialog._approvalId,
+      projectName: approvalDialog.form.projectName,
+      projectType: approvalDialog.form.projectType || undefined,
+      projectCategory: approvalDialog.form.projectCategory || undefined,
+      projectSource: approvalDialog.form.projectSource || undefined,
+      budget: approvalDialog.form.budget,
+      leader: approvalDialog.form.leader || undefined,
+      applyBy: approvalDialog.form.applyBy || undefined,
+      remark: approvalDialog.form.remark || undefined,
+      attachments,
+      addDeclarations
+    }
     await updateApproval(payload)
     ElMessage.success('保存成功')
-    editVisible.value = false
+    approvalDialog.visible = false
     loadData()
-  } finally {
-    submitLoading.value = false
-  }
+  } catch { /* axios 拦截器已处理 */ }
+  finally { approvalDialog.submitting = false }
 }
 
 /* ============ 通过 / 驳回 / 退回 ============ */
@@ -1989,241 +2109,92 @@ onMounted(async () => {
   margin-bottom: 8px;
 }
 
-/* 附件录入区 */
-.attachment-section {
-  margin-top: 8px;
+/* ============ 立项弹窗：关联申报单 / 立项资料附件（卡片式） ============ */
+.approval-section { width: 100%; }
+.approval-section .section-head {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-bottom: 10px; padding-bottom: 6px;
+  border-bottom: 1px dashed #ebeef5;
+}
+.approval-section .section-title {
+  font-size: 13px; font-weight: 600; color: #606266; letter-spacing: 1px;
+}
+.approval-section .section-empty {
+  color: #909399; font-size: 12px; padding: 6px 0 10px;
 }
 
-/* 编辑弹窗：关联申报单只读列表 */
-.approval-declaration-list {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+/* 关联申报单卡片：横向一行 */
+.decl-card {
+  display: flex; align-items: center; gap: 10px;
+  border: 1px solid #ebeef5; border-radius: 6px;
+  padding: 8px 10px; margin-bottom: 8px; background: #fafbfc;
+}
+.decl-no { width: 48px; text-align: center; color: #22619e; font-weight: 600; }
+.decl-code { width: 130px; }
+.decl-title { flex: 1; min-width: 0; }
+.decl-amount { width: 120px; text-align: right; color: #d4380d; font-weight: 600; }
+
+/* 立项资料附件卡片 */
+.att-card {
+  border: 1px solid #ebeef5; border-radius: 6px;
+  margin-bottom: 10px; background: #fff; overflow: hidden;
+}
+.att-card-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; background: #f5f7fa;
+  border-bottom: 1px solid #ebeef5;
+}
+.att-card-index {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; border-radius: 50%;
+  background: #22619e; color: #fff; font-size: 12px; font-weight: 600;
+}
+.att-card-title { flex: 1; font-size: 13px; font-weight: 600; color: #303133; }
+.att-card-body {
+  padding: 14px 14px 2px;
+  display: grid; grid-template-columns: 1fr 1.1fr 1fr; gap: 10px 20px;
+}
+.att-card-body .att-field { margin-bottom: 10px; }
+.att-card-body :deep(.el-form-item__label) { font-size: 13px; }
+.att-field-upload :deep(.el-form-item__content) { flex-wrap: wrap; }
+.att-uploading { margin-left: 8px; font-size: 12px; color: #909399; }
+.att-file-list {
+  width: 100%; margin-top: 8px; display: flex; flex-direction: column; gap: 4px;
+  max-height: 120px; overflow-y: auto;
+}
+.att-file-item { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.att-fname {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px; color: #67c23a;
+}
+.att-file-remove { margin-left: auto; flex: none; color: #f56c6c; cursor: pointer; }
+
+/* ============ 选已通过申报单弹窗 ============ */
+.pick-query-bar {
+  display: flex; align-items: center; gap: 10px;
+  margin-bottom: 12px; flex-wrap: wrap;
+}
+.pick-pagination {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-top: 10px;
+}
+.pick-selected-hint {
+  font-size: 12px; color: #409eff;
+}
+/* 强制注入的"已关联"父申报单行底色，区别于分页接口返回的 */
+.pick-forced-row {
+  background: #ecf5ff !important;
+}
+.pick-forced-row td {
+  background: #ecf5ff !important;
 }
 
-.decl-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.decl-index {
-  min-width: 32px;
-  color: #909399;
-  font-size: 13px;
-}
-
-.decl-empty {
-  color: #909399;
-  font-size: 13px;
-}
-
-/* 选择申报单弹窗 */
-.decl-picker-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.decl-picker-pager {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 12px;
-}
-
-.decl-picker-tip {
-  color: #606266;
-  font-size: 13px;
-}
-
-/* 选择申报单弹窗：二级明细行字体改小、底色弱化 */
-.decl-picker-table :deep(.decl-picker-detail-row) td {
-  font-size: 12px;
-  color: #606266;
-  background: #fafcff;
-}
-
-/* 二级明细前的类型小标签 */
-.decl-picker-detail-code {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-
-.decl-picker-tag {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
-  color: #fff;
-  flex-shrink: 0;
-}
-
-.decl-picker-tag .el-icon {
-  font-size: 10px;
-}
-
-/* 农户：蓝色标签；公共基础设施：橙色标签 */
-.decl-picker-tag--household {
-  background: #22619e;
-}
-
-.decl-picker-tag--facility {
-  background: #e6a23c;
-}
-
-.attachment-divider {
-  margin: 16px 0 12px;
-}
-
-.attachment-divider :deep(.el-divider__text) {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.attachment-divider-title {
-  font-weight: 600;
-  color: #303133;
-}
-
-.attachment-empty {
-  padding: 20px;
-  text-align: center;
-  color: #909399;
-  background: #f5f7fa;
-  border-radius: 4px;
-}
-
-.attachment-card {
-  border: 1px solid #ebeef5;
-  border-radius: 4px;
-  margin-bottom: 12px;
-}
-
-.attachment-card-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  background: #fff;
-  border-bottom: 1px solid #f0f2f5;
-}
-
-.attachment-index {
-  width: 20px;
-  height: 20px;
-  line-height: 20px;
-  text-align: center;
-  border-radius: 50%;
-  background: #22619e;
-  color: #fff;
-  font-size: 12px;
-}
-
-.attachment-card-title {
-  flex: 1;
-  font-weight: 500;
-}
-
-.attachment-card-body {
-  display: grid;
-  /* 三列等宽，与参考样式保持一致；minmax(0,1fr) 防止表单控件撑破弹窗宽度 */
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 24px;
-  padding: 12px;
-}
-
-/* 上传组件默认 inline-block，需撑满所在列才能与下拉、输入框对齐 */
-.attachment-field :deep(.el-upload) {
-  display: block;
-  width: 100%;
-}
-
-.attachment-field-label {
-  display: block;
-  margin-bottom: 6px;
-  color: #606266;
-  font-size: 13px;
-}
-
-.upload-trigger {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  width: 100%;
-  height: 32px;
-  box-sizing: border-box;
-  border: 1px dashed #dcdfe6;
-  border-radius: 4px;
-  color: #909399;
-  cursor: pointer;
-}
-
-.upload-trigger:hover {
-  border-color: #22619e;
-  color: #22619e;
-}
-
-.upload-file-list {
-  margin-top: 6px;
-}
-
-/* 已上传文件行：浅灰底 + 细边框，与参考样式一致 */
-.upload-file-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 30px;
-  padding: 0 8px;
-  margin-bottom: 6px;
-  border: 1px solid #e4e7ed;
-  border-radius: 4px;
-  background: #fafafa;
-  font-size: 13px;
-  box-sizing: border-box;
-}
-
-.upload-file-icon {
-  color: #909399;
-  font-size: 14px;
-}
-
-.upload-file-name {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: #303133;
-}
-
-.upload-file-preview {
-  cursor: pointer;
-}
-
-.upload-file-preview:hover {
-  color: #22619e;
-}
-
-.upload-file-download,
-.upload-file-remove {
-  cursor: pointer;
-  color: #909399;
-}
-
-.upload-file-download {
-  color: #22619e;
-}
-
-.upload-file-remove:hover {
-  color: #f56c6c;
+/* ============ 明细选择弹窗 ============ */
+.detail-pick-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; background: #f5f7fa;
+  border-radius: 4px; margin-bottom: 12px;
+  font-size: 13px; color: #606266;
 }
 
 /* 查看弹窗：文件名点击预览 + 后置下载箭头 */
