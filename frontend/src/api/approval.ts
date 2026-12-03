@@ -58,6 +58,8 @@ export interface ApprovalDeclareNode {
   children?: ApprovalDetailNode[]
   /** 申报材料附件（declare_id 指向该申报的附件） */
   attachments?: ApprovalAttachmentVO[]
+  /** 来源申报单附件（t_declaration_attachment，ownerType=declaration） */
+  declarationAttachments?: ApprovalAttachmentVO[]
 }
 
 /** 立项项目（树形一级） */

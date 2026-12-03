@@ -327,8 +327,8 @@
               <el-descriptions-item label="申报内容" :span="2">{{ viewDeclare.declareContent || '-' }}</el-descriptions-item>
             </el-descriptions>
             <el-divider content-position="left">申报材料附件</el-divider>
-            <el-empty v-if="!viewDeclare.attachments?.length" description="暂无申报材料附件" :image-size="60" />
-            <el-table v-else :data="viewDeclare.attachments" size="small" border>
+            <el-empty v-if="!viewDeclareAttachments.length" description="暂无申报材料附件" :image-size="60" />
+            <el-table v-else :data="viewDeclareAttachments" size="small" border>
               <el-table-column label="附件类型" width="120" align="center">
                 <template #default="{ row }">
                   {{ dictLabel('li_xiang_fu_jian_lei_xing', row.attachmentType) || '-' }}
@@ -528,13 +528,10 @@
         <el-row :gutter="16">
           <el-col :span="12">
             <el-form-item label="项目预算（元）" prop="budget">
-              <el-input-number
-                v-model="editForm.budget"
-                :min="0"
-                :precision="2"
-                :step="10000"
-                step-strictly
+              <el-input
+                v-model="budgetText"
                 placeholder="请输入项目预算"
+                maxlength="16"
                 style="width: 100%"
               />
             </el-form-item>
@@ -1073,6 +1070,13 @@ const viewAttachments = ref<ApprovalAttachmentVO[]>([])
 /** 立项资料附件：仅 declareId 为空的整单级附件，申报材料附件在各自申报块中展示 */
 const viewApprovalAttachments = computed(() => viewAttachments.value.filter((item) => !item.declareId))
 
+/** 二级申报查看的申报材料附件：优先取来源申报单附件，兼容立项侧申报附件 */
+const viewDeclareAttachments = computed<ApprovalAttachmentVO[]>(() =>
+  viewDeclare.value?.declarationAttachments?.length
+    ? viewDeclare.value.declarationAttachments
+    : (viewDeclare.value?.attachments || [])
+)
+
 /** 三级明细查看的申报材料附件：展示明细自身（农户/公建明细行）的附件，而非所属申报单的附件 */
 const viewDetailAttachments = computed<ApprovalAttachmentVO[]>(() => viewDetail.value?.attachments || [])
 
@@ -1106,7 +1110,10 @@ const viewDeclareTree = computed<DeclareTreeRow[]>(() =>
     amount: declare.budget,
     townName: declare.townName,
     villageName: declare.villageName,
-    attachments: declare.attachments || [],
+    // 申报单级附件：后端放在 declarationAttachments（t_declaration_attachment），attachments 可能为空
+    attachments: declare.declarationAttachments?.length
+      ? declare.declarationAttachments
+      : (declare.attachments || []),
     children: (declare.children || []).map((detail) => ({
       rowKey: `t_${detail.id}`,
       nodeType: 'detail' as const,
@@ -1237,13 +1244,27 @@ const editForm = reactive({
   projectCategory: '',
   projectType: '',
   projectSource: '',
-  budget: undefined as number | undefined,
   leader: '',
   applyBy: '',
   regionName: '',
   remark: ''
 })
 const attachmentCards = ref<AttachmentEditCard[]>([])
+/**
+ * 项目预算输入框文本：独立保存用户原始输入，避免输入组件/数值解析过程改写用户输入。
+ * 历史实现使用 el-input-number + step-strictly(step=10000)，非整万数值会被组件静默修正甚至归零，
+ * 导致保存时预算变成 0；改为文本框，提交时再显式解析为数字。
+ */
+const budgetText = ref('')
+
+/** 预算文本转金额：仅保留数字与小数点，空值返回 undefined */
+const parseBudget = (text: string): number | undefined => {
+  // 兼容用户粘贴千分位逗号、货币符号、单位等字符
+  const cleaned = String(text ?? '').replace(/[^\d.]/g, '')
+  if (!cleaned || cleaned === '.') return undefined
+  const num = Number(cleaned)
+  return Number.isNaN(num) ? undefined : num
+}
 /** 编辑弹窗展示的关联申报单（立项创建时已绑定，编辑阶段只读） */
 const editDeclarations = ref<ApprovalDeclareNode[]>([])
 /** 本次编辑新增的关联申报单及选中明细（保存时提交后端绑定） */
@@ -1435,12 +1456,12 @@ const openEdit = async (row: DisplayRow) => {
     projectCategory: approval.projectCategory ?? '',
     projectType: approval.projectType ?? '',
     projectSource: approval.projectSource ?? '',
-    budget: approval.budget,
     leader: approval.leader ?? '',
     applyBy: approval.applyBy ?? '',
     regionName: approval.regionName ?? '',
     remark: approval.remark ?? ''
   })
+  budgetText.value = approval.budget == null ? '' : String(approval.budget)
   editDeclarations.value = approval.children || []
   addDeclarations.value = []
   removeDeclarationIds.value = []
@@ -1636,7 +1657,7 @@ const handleSubmit = async () => {
     projectCategory: editForm.projectCategory,
     projectType: editForm.projectType,
     projectSource: editForm.projectSource,
-    budget: editForm.budget,
+    budget: parseBudget(budgetText.value),
     leader: editForm.leader,
     applyBy: editForm.applyBy,
     remark: editForm.remark,

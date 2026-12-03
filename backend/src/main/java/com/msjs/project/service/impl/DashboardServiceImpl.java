@@ -1,6 +1,7 @@
 package com.msjs.project.service.impl;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.msjs.project.common.Constants;
 import com.msjs.project.common.DataScopeUtils;
 import com.msjs.project.common.LoginUser;
@@ -10,6 +11,7 @@ import com.msjs.project.entity.Declaration;
 import com.msjs.project.entity.DeclarationHousehold;
 import com.msjs.project.entity.DeclarationPublicFacility;
 import com.msjs.project.entity.Household;
+import com.msjs.project.entity.MaterialItem;
 import com.msjs.project.entity.ProjectApproval;
 import com.msjs.project.entity.SysDict;
 import com.msjs.project.entity.SysRegion;
@@ -127,8 +129,13 @@ public class DashboardServiceImpl implements DashboardService {
         LambdaQueryWrapper<BaseFacility> facilityWrapper = new LambdaQueryWrapper<>();
         DataScopeUtils.applyRegionScope(facilityWrapper, BaseFacility::getRegionCode);
         vo.setFacilityCount(facilityMapper.selectCount(facilityWrapper));
-        // 在库物资总数：全部物品库存数量之和
-        vo.setMaterialStockTotal(materialItemMapper.sumStockQty());
+        // 在库物资总数：按数据权限过滤后求和，非全部范围用户仅统计本区划及下级的物资
+        QueryWrapper<MaterialItem> materialWrapper = new QueryWrapper<MaterialItem>()
+                .select("IFNULL(SUM(stock_qty), 0) AS total");
+        DataScopeUtils.applyRegionScope(materialWrapper, "region_code");
+        List<Map<String, Object>> materialSumRows = materialItemMapper.selectMaps(materialWrapper);
+        Object materialTotal = materialSumRows.isEmpty() ? null : materialSumRows.get(0).get("total");
+        vo.setMaterialStockTotal(materialTotal == null ? 0L : ((Number) materialTotal).longValue());
 
         // ========== 申报单四状态计数（口径与申报管理页面 tab 对齐） ==========
         // 待审核：父单 status=submitted（已提交待审）
