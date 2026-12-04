@@ -39,7 +39,7 @@ export interface ProjectCycleStatVO {
 }
 
 /** 查询方案类型 */
-export type QueryType = 'category' | 'source' | 'establish' | 'status' | 'village'
+export type QueryType = 'category' | 'source' | 'establish' | 'build_status' | 'accept_status' | 'status' | 'village'
 
 /** 明细核对行（与后端 ProjectCycleDetailVO 对齐） */
 export interface CycleDetailRow {

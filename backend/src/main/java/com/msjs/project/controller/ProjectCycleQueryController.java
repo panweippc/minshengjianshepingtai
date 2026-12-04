@@ -23,18 +23,20 @@ import java.util.List;
 /**
  * 综合查询 - 项目全周期查询
  *
- * <p>5套统计方案（queryType 切换）：
+ * <p>7套统计方案（queryType 切换）：
  * <ol>
- *   <li>category   - 按项目类别统计</li>
- *   <li>source     - 按项目来源统计</li>
- *   <li>establish  - 按立项状态统计</li>
- *   <li>status     - 按项目状态统计</li>
- *   <li>village    - 按所属村组统计</li>
+ *   <li>category      - 按项目类别统计</li>
+ *   <li>source        - 按项目来源统计</li>
+ *   <li>establish     - 按立项状态统计</li>
+ *   <li>build_status  - 按施工状态统计（独立方案，口径：未开工/施工中/已完工）</li>
+ *   <li>accept_status - 按验收状态统计（独立方案，口径：待验收/已验收/未通过）</li>
+ *   <li>status        - 按项目状态统计（兼容旧方案，保留双维度逻辑）</li>
+ *   <li>village       - 按所属村组统计</li>
  * </ol>
  */
 @Tag(name = "综合查询-项目全周期")
 @RestController
-@RequestMapping("/api/project/cycle/query")
+@RequestMapping("/api/project-cycle/query")
 @RequiredArgsConstructor
 public class ProjectCycleQueryController {
 

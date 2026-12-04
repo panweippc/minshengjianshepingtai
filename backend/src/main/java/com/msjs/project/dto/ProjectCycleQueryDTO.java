@@ -20,13 +20,15 @@ public class ProjectCycleQueryDTO implements Serializable {
 
     /**
      * 查询方案类型：
-     * category   - 按项目类别统计（declareCategory: household到户 / public公建）
-     * source     - 按项目来源统计（projectSource）
-     * establish  - 按立项状态统计（仅统计涉及户数、公建设施数）
-     * status     - 按项目状态统计（综合状态：未开工/施工中/已完工/待验收/已验收/未通过）
-     * village    - 按所属村组统计（项目ID去重）
+     * category      - 按项目类别统计（declareCategory: household到户 / public公建）
+     * source        - 按项目来源统计（projectSource）
+     * establish     - 按立项状态统计（仅统计涉及户数、公建设施数）
+     * build_status  - 按施工状态统计（独立方案：未开工 / 施工中 / 已完工）
+     * accept_status - 按验收状态统计（独立方案：待验收 / 已验收 / 未通过）
+     * status        - 按项目状态统计（兼容旧方案，保留施工+验收双维度）
+     * village       - 按所属村组统计（项目ID去重）
      */
-    @Schema(description = "查询方案：category/source/establish/status/village")
+    @Schema(description = "查询方案：category/source/establish/build_status/accept_status/status/village")
     private String queryType;
 
     /** ===== 以下仅"查看明细"使用 ===== */
