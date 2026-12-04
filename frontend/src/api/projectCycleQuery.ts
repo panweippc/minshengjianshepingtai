@@ -1,4 +1,4 @@
-import { get } from './request'
+import { get, getBlob } from './request'
 import type { Result } from '@/types/common'
 
 // ================== 类型（与后端 ProjectCycleStatVO 对齐） ==================
@@ -79,12 +79,12 @@ export function getProjectCycleDetail(params: {
   return get<Result<CycleDetailRow[]>>('/api/project/cycle/query/detail', { params })
 }
 
-/** 导出当前筛选 + 当前方案下的全部统计到 CSV */
+/** 导出当前筛选 + 当前方案下的全部统计到 CSV（携带 token 获取文件流） */
 export function downloadProjectCycleCsv(params: {
   year?: string; regionCode?: string; queryType?: QueryType
-}) {
+}): Promise<Blob> {
   const q = new URLSearchParams()
   Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') q.append(k, String(v)) })
   const url = '/api/project/cycle/query/export?' + q.toString()
-  window.open(url, '_blank')
+  return getBlob(url)
 }

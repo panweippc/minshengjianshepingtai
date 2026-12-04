@@ -26,7 +26,7 @@
         <div class="filter-right">
           <el-button type="primary" icon="Search" :loading="loading" @click="handleQuery">查询</el-button>
           <el-button icon="Refresh" @click="resetQuery">重置</el-button>
-          <el-button icon="Download" @click="handleExport">导出Excel</el-button>
+          <el-button icon="Download" :loading="exporting" @click="handleExport">导出Excel</el-button>
         </div>
       </div>
     </el-card>
@@ -594,13 +594,31 @@ async function buildSidebarFromStat() {
   }
 }
 
-function handleExport() {
+const exporting = ref(false)
+
+async function handleExport() {
   query.regionCode = query.regionCodePath.length > 0 ? query.regionCodePath[query.regionCodePath.length - 1] : ''
-  downloadProjectCycleCsv({
-    year: query.year || undefined,
-    regionCode: query.regionCode || undefined,
-    queryType: query.queryType
-  })
+  if (exporting.value) return
+  exporting.value = true
+  try {
+    // 通过 axios 携带 token 获取文件流，避免 window.open 丢失鉴权头导致返回 401 报文
+    const blob = await downloadProjectCycleCsv({
+      year: query.year || undefined,
+      regionCode: query.regionCode || undefined,
+      queryType: query.queryType
+    })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `项目全周期统计_${Date.now()}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+    ElMessage.success('导出成功')
+  } catch {
+    // getBlob 已弹出具体错误提示，此处不重复提示
+  } finally {
+    exporting.value = false
+  }
 }
 
 function resetQuery() {
