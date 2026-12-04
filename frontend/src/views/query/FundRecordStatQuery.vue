@@ -14,6 +14,7 @@
         <div class="filter-right">
           <el-button type="primary" icon="Search" :loading="loading" @click="handleQuery">查询</el-button>
           <el-button icon="Refresh" @click="resetQuery">重置</el-button>
+          <el-button icon="Download" :loading="exporting" @click="handleExport">导出Excel</el-button>
         </div>
       </div>
     </el-card>
@@ -276,6 +277,7 @@ const query = reactive({
 })
 
 const loading = ref(false)
+const exporting = ref(false)
 /** 主统计表嵌套展平行（后端 FundStatVO.Row） */
 const rows = ref<Row[]>([])
 /** 全局 summary（用于右上角 "共 N 条源记录"） */
@@ -422,6 +424,57 @@ function resetQuery() {
   query.groupType = 'fundType'
   query.groupValue = ''
   handleQuery()
+}
+
+// ===================== Excel 导出（CSV + BOM，Excel 直接识别） =====================
+/** 把单元格转成安全的 CSV 字段（必要时加引号） */
+function csvField(v: unknown): string {
+  if (v == null || v === '') return ''
+  const s = String(v)
+  if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"'
+  return s
+}
+async function handleExport() {
+  if (rows.value.length === 0) {
+    ElMessage.warning('暂无数据可导出')
+    return
+  }
+  exporting.value = true
+  try {
+    const headers: string[] = [groupHeader.value, '村组', '资金笔数（笔）', '涉及项目（个）', '覆盖村组（个）', '资金金额（元）']
+    const lines: string[] = [headers.map(csvField).join(',')]
+    for (const r of rows.value) {
+      const firstCol = r.groupSummary || r.grandTotal
+        ? r.groupLabel
+        : r.groupLabel
+      const villageCol = r.groupSummary || r.grandTotal ? '' : (r.villageName || '')
+      const rowCells: (string | number | null | undefined)[] = [
+        firstCol,
+        villageCol,
+        r.recordCount,
+        r.projectCount,
+        r.villageCoverage,
+        r.amount
+      ]
+      lines.push(rowCells.map(csvField).join(','))
+    }
+    lines.push('')
+    lines.push('统计口径：资金笔数为资金流水记录数；涉及项目为关联的立项项目数；覆盖村组为汇总所覆盖的最末级村组数。')
+
+    // UTF-8 BOM + CRLF，保证 Excel 双击能正确识别中文
+    const bom = '\uFEFF'
+    const csv = bom + lines.join('\r\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `资金记录查询_${new Date().toISOString().slice(0, 10)}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+    ElMessage.success('导出成功')
+  } finally {
+    exporting.value = false
+  }
 }
 
 // ===================== 右键菜单 =====================

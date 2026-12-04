@@ -39,7 +39,7 @@ export interface ProjectCycleStatVO {
 }
 
 /** 查询方案类型 */
-export type QueryType = 'category' | 'source' | 'establish' | 'build_status' | 'accept_status' | 'status' | 'village'
+export type QueryType = 'category' | 'source' | 'establish' | 'build_status' | 'accept_status' | 'village'
 
 /** 明细核对行（与后端 ProjectCycleDetailVO 对齐） */
 export interface CycleDetailRow {
@@ -68,7 +68,7 @@ export function getProjectCycleStat(params: {
   year?: string; regionCode?: string; queryType?: QueryType
   groupValue?: string
 }) {
-  return get<Result<ProjectCycleStatVO>>('/api/project/cycle/query/stat', { params })
+  return get<Result<ProjectCycleStatVO>>('/api/project-cycle/query/stat', { params })
 }
 
 /** 查看明细：按统计行（分组值 + 村组）返回组成该行的原始申报单记录 */
@@ -76,7 +76,7 @@ export function getProjectCycleDetail(params: {
   year?: string; regionCode?: string; queryType?: QueryType
   groupValue?: string; villageName?: string
 }) {
-  return get<Result<CycleDetailRow[]>>('/api/project/cycle/query/detail', { params })
+  return get<Result<CycleDetailRow[]>>('/api/project-cycle/query/detail', { params })
 }
 
 /** 导出当前筛选 + 当前方案下的全部统计到 CSV */
@@ -85,6 +85,6 @@ export function downloadProjectCycleCsv(params: {
 }) {
   const q = new URLSearchParams()
   Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') q.append(k, String(v)) })
-  const url = '/api/project/cycle/query/export?' + q.toString()
+  const url = '/api/project-cycle/query/export?' + q.toString()
   window.open(url, '_blank')
 }
