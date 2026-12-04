@@ -10,33 +10,7 @@
               <el-option v-for="y in yearOptions" :key="y" :label="y + '年'" :value="String(y)" />
             </el-select>
           </div>
-          <div class="filter-item">
-            <span class="filter-label">区划选择</span>
-            <el-cascader
-              v-model="query.regionCodePath"
-              :options="regionTree"
-              :props="cascaderProps"
-              placeholder="全部区划"
-              clearable
-              style="width: 240px"
-            />
-          </div>
-          <div class="filter-item">
-            <span class="filter-label">状态筛选</span>
-            <el-select
-              v-model="query.detailStatus"
-              placeholder="全部状态"
-              clearable
-              style="width: 140px"
-            >
-              <el-option
-                v-for="s in detailStatusOptions"
-                :key="s.value"
-                :label="s.label"
-                :value="s.value"
-              />
-            </el-select>
-          </div>
+
         </div>
         <div class="filter-right">
           <el-button type="primary" icon="Search" @click="handleQuery">查询</el-button>
@@ -358,14 +332,10 @@ const groupHeader = computed(() => {
   return '村组'
 })
 
-/** 右侧卡片副标题：年度 · 区划 · 统计结果 */
+/** 右侧卡片副标题：年度 · 统计结果 */
 const resultSubtitle = computed(() => {
   const year = query.year ? `${query.year}年` : '全部年度'
-  const lastCode = query.regionCodePath[query.regionCodePath.length - 1]
-  const region = query.regionCodePath.length
-    ? findRegionLabel(regionTree.value, lastCode) || lastCode
-    : '全部区划'
-  return `${year} · ${region} · 统计结果`
+  return `${year} · 统计结果`
 })
 
 /** 右侧卡片右上角：符合条件申报单总数 */

@@ -207,12 +207,10 @@ public interface ProjectCycleQueryMapper {
             "   CASE WHEN cd.detail_type = 'FACILITY' THEN 1 ELSE 0 END AS facilityCount, " +
             "   IFNULL(fund.total_fund, 0) AS totalFund " +
             " FROM t_project_construction c " +
-            " JOIN t_project_approval a ON a.id = c.approval_id AND a.deleted = 0 " +
+            " LEFT JOIN t_project_approval a ON a.id = c.approval_id AND a.deleted = 0 " +
             " LEFT JOIN t_project_approval_declare d ON d.id = c.declare_id AND d.deleted = 0 " +
             " LEFT JOIN t_project_approval_detail cd ON cd.id = c.detail_id AND cd.deleted = 0 " +
-            // 验收状态只取每条明细最新一次 DETAIL 记录：
-            // 同一明细可能"未通过 → 整改 → 通过"，全量 LEFT JOIN 会把历史 REJECTED 也展开成一行，
-            // 导致未通过/已验收重复计入。这里按 accept_time、id 倒序取 rn=1。
+            // 验收状态只取每条明细最新一次 DETAIL 记录，避免历史 REJECTED 重复计入
             " LEFT JOIN (" +
             "   SELECT approval_id, detail_id, accept_status FROM (" +
             "     SELECT approval_id, detail_id, accept_status, " +
@@ -229,17 +227,20 @@ public interface ProjectCycleQueryMapper {
             "   WHERE deleted = 0 AND node_level = 1 AND fund_type = '2' " +
             "   GROUP BY approval_id" +
             " ) fund ON fund.approval_id = a.id " +
-            " WHERE c.deleted = 0 AND c.node_level = 3 " +
-            "   AND a.status = 'APPROVED'" +
-            // 已归档项目排除在按项目状态统计外（归档为生命周期终点，不再算"已验收"）
-            "   AND IFNULL(a.accept_status, '') &lt;&gt; 'ARCHIVED' AND ar.id IS NULL" +
+            // node_level 从强制 3 放宽为 1/2/3：施工管理默认数据多是项目级，也要纳入；
+            // a.status 不硬编码 APPROVED：未审批数据 Service 层 computeBuildStatusKey 会直接跳过
+            " WHERE c.deleted = 0 AND c.node_level IN (1,2,3) " +
+            // ARCHIVED 过滤挪到 Service 层，由调用方决定要不要排除：
+            //   方案6（status 双维）排除归档，方案4（build_status）/方案5（accept_status）
+            //   是独立施工/验收查询，应该统计全量（包括已归档，因为归档项目施工验收状态依然存在）
+            "   AND ar.id IS NULL " +
             " <if test='p.regionCodes != null and p.regionCodes.size() &gt; 0'>" +
             "   AND a.region_code IN " +
             "   <foreach collection='p.regionCodes' item='rc' open='(' separator=',' close=')'>" +
             "     #{rc}" +
             "   </foreach>" +
             " </if>" +
-            " ORDER BY a.id DESC, cd.id DESC" +
+            " ORDER BY c.node_level, a.id DESC, cd.id DESC" +
             "</script>")
     List<ProjectCycleRawVO> selectStatusDetailRaw(@Param("p") QueryParams p);
 

@@ -120,11 +120,65 @@
           <div v-if="sidebar.byEstablish.length === 0" class="empty-hint">暂无数据</div>
         </div>
 
-        <!-- 方案4：按项目状态统计 -->
+        <!-- 方案4：按施工状态统计（独立方案） -->
+        <div class="filter-section">
+          <div class="section-header">
+            <el-radio :model-value="query.queryType" label="build_status" @change="switchQueryTypeOnly('build_status')">
+              <span class="section-title-inline">按施工状态统计</span>
+            </el-radio>
+          </div>
+          <div class="section-sub">
+            <span>施工状态（{{ sidebar.byBuildStatus.length }}）</span>
+          </div>
+          <div
+            v-for="item in sidebar.byBuildStatus"
+            :key="item.value"
+            class="stat-item"
+            :class="{
+              active: query.queryType === 'build_status' && query.groupValue && item.value === query.groupValue,
+              disabled: query.queryType !== 'build_status'
+            }"
+            @click="onSidebarItemClick('build_status', item.value)"
+          >
+            <span class="stat-check" />
+            <span class="stat-label">{{ item.label }}</span>
+            <span class="stat-count">{{ item.count }}</span>
+          </div>
+          <div v-if="sidebar.byBuildStatus.length === 0" class="empty-hint">暂无数据</div>
+        </div>
+
+        <!-- 方案5：按验收状态统计（独立方案） -->
+        <div class="filter-section">
+          <div class="section-header">
+            <el-radio :model-value="query.queryType" label="accept_status" @change="switchQueryTypeOnly('accept_status')">
+              <span class="section-title-inline">按验收状态统计</span>
+            </el-radio>
+          </div>
+          <div class="section-sub">
+            <span>验收状态（{{ sidebar.byAcceptStatus.length }}）</span>
+          </div>
+          <div
+            v-for="item in sidebar.byAcceptStatus"
+            :key="item.value"
+            class="stat-item"
+            :class="{
+              active: query.queryType === 'accept_status' && query.groupValue && item.value === query.groupValue,
+              disabled: query.queryType !== 'accept_status'
+            }"
+            @click="onSidebarItemClick('accept_status', item.value)"
+          >
+            <span class="stat-check" />
+            <span class="stat-label">{{ item.label }}</span>
+            <span class="stat-count">{{ item.count }}</span>
+          </div>
+          <div v-if="sidebar.byAcceptStatus.length === 0" class="empty-hint">暂无数据</div>
+        </div>
+
+        <!-- 方案6：按项目状态统计（兼容旧双维度） -->
         <div class="filter-section">
           <div class="section-header">
             <el-radio :model-value="query.queryType" label="status" @change="switchQueryTypeOnly('status')">
-              <span class="section-title-inline">按项目状态统计</span>
+              <span class="section-title-inline">按项目状态统计（双维）</span>
             </el-radio>
           </div>
           <div class="section-sub">
@@ -230,8 +284,8 @@
             </el-table-column>
           </template>
 
-          <!-- 方案4（按项目状态）：仅涉及户数 + 公建设施数 -->
-          <template v-else-if="query.queryType === 'status'">
+          <!-- 方案4/5/6（施工/验收/旧 status）：仅涉及户数 + 公建设施数 -->
+          <template v-else-if="query.queryType === 'build_status' || query.queryType === 'accept_status' || query.queryType === 'status'">
             <el-table-column prop="householdCount" label="涉及户数（户）" min-width="110" align="right">
               <template #default="{ row }">
                 <span class="num-text" :class="{ 'grand-total': row.grandTotal }">{{ row.householdCount }}</span>
@@ -279,7 +333,9 @@
           <div class="caliber-text">
             <div>统计口径：各分类显示大分组汇总，总计行按当前筛选条件重新计算；</div>
             <div v-if="query.queryType === 'establish'">按立项状态统计：待立项/已立项按立项日期筛选、已归档按归档时间筛选；仅统计涉及户数、公建设施数；</div>
-            <div v-else-if="query.queryType === 'status'">按项目状态统计分施工、验收两个维度：施工维度（未开工/施工中/已完工）按明细施工状态统计，验收维度（待验收/已验收/未通过）按明细最新验收记录统计；同一明细可同时计入两类，故各分组之和可大于总计；已归档项目不参与统计；</div>
+            <div v-else-if="query.queryType === 'build_status'">按施工状态统计：单一施工维度（未开工/施工中/已完工），每条明细只落一个分组，总计 = 各分组之和；已归档项目不参与统计；</div>
+            <div v-else-if="query.queryType === 'accept_status'">按验收状态统计：单一验收维度（待验收/已验收/未通过），每条明细只落一个分组，总计 = 各分组之和；已归档项目不参与统计；</div>
+            <div v-else-if="query.queryType === 'status'">按项目状态统计保留旧口径（双维）：施工维度 + 验收维度同时展示，同一明细可同时计入两类，故各分组之和可大于总计；已归档项目不参与统计；建议改用上方独立的「按施工状态统计」或「按验收状态统计」。</div>
           </div>
         </div>
       </el-card>
@@ -404,13 +460,17 @@ const globalSummary = ref<{
 // ===================== 左侧面板数据 =====================
 interface SidebarItem { value: string; label: string; count: number }
 const sidebar = ref<{
-  byCategory:   SidebarItem[]
-  bySource:     SidebarItem[]
-  byEstablish:  SidebarItem[]
-  byStatus:     SidebarItem[]
-  byVillage:    SidebarItem[]
+  byCategory:      SidebarItem[]
+  bySource:        SidebarItem[]
+  byEstablish:     SidebarItem[]
+  byBuildStatus:   SidebarItem[]
+  byAcceptStatus:  SidebarItem[]
+  byStatus:        SidebarItem[]
+  byVillage:       SidebarItem[]
 }>({
-  byCategory: [], bySource: [], byEstablish: [], byStatus: [], byVillage: []
+  byCategory: [], bySource: [], byEstablish: [],
+  byBuildStatus: [], byAcceptStatus: [],
+  byStatus: [], byVillage: []
 })
 
 // ===================== 计算属性 =====================
@@ -421,6 +481,8 @@ const groupHeader = computed(() => {
     category: '项目类别',
     source: '项目类型',
     establish: '立项状态',
+    build_status: '施工状态',
+    accept_status: '验收状态',
     status: '项目状态',
     village: '所属村组'
   }
@@ -557,19 +619,24 @@ async function handleQuery() {
 }
 
 /**
- * 左侧面板 5 个 section 全部从「当前筛选条件下、不带 groupValue 过滤」的
- * 独立 stat 结果里抽取 groupSummary=true 的大分组汇总行，
- * 每行提取 groupValue + groupLabel + projectCount（子项显示用）。
+ * 左侧面板全部 section 从「当前筛选条件下、不带 groupValue 过滤」的
+ * 独立 stat 结果里抽取 groupSummary=true 的大分组汇总行。
  */
 async function buildSidebarFromStat() {
   const setOne = (type: QueryType, list: SidebarItem[]) => {
-    if (type === 'category')   sidebar.value.byCategory   = list
-    if (type === 'source')     sidebar.value.bySource     = list
-    if (type === 'establish')  sidebar.value.byEstablish  = list
-    if (type === 'status')     sidebar.value.byStatus     = list
-    if (type === 'village')    sidebar.value.byVillage    = list
+    if (type === 'category')      sidebar.value.byCategory      = list
+    if (type === 'source')        sidebar.value.bySource        = list
+    if (type === 'establish')     sidebar.value.byEstablish     = list
+    if (type === 'build_status')  sidebar.value.byBuildStatus   = list
+    if (type === 'accept_status') sidebar.value.byAcceptStatus  = list
+    if (type === 'status')        sidebar.value.byStatus        = list
+    if (type === 'village')       sidebar.value.byVillage       = list
   }
-  const allTypes: QueryType[] = ['category', 'source', 'establish', 'status', 'village']
+  const allTypes: QueryType[] = [
+    'category', 'source', 'establish',
+    'build_status', 'accept_status',
+    'status', 'village'
+  ]
   for (const t of allTypes) {
     try {
       const r = await getProjectCycleStat({
