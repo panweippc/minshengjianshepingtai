@@ -36,7 +36,7 @@ import java.util.List;
  */
 @Tag(name = "综合查询-项目全周期")
 @RestController
-@RequestMapping("/api/project-cycle/query")
+@RequestMapping("/api/project/cycle/query")
 @RequiredArgsConstructor
 public class ProjectCycleQueryController {
 
