@@ -669,8 +669,7 @@ public class ProjectCycleQueryServiceImpl implements ProjectCycleQueryService {
     private static final Map<String, String> ACCEPT_STATUS_LABEL;
     static {
         Map<String, String> m = new LinkedHashMap<>();
-        m.put("PENDING",  "待验收");
-        m.put("APPLYING", "待验收");    // 兼容流程层 APPLYING（还没到明细记录层）
+        m.put("PENDING",  "待验收");    // 含 APPLYING：Service 层统一归并到 PENDING，避免两个"待验收"分组
         m.put("ACCEPTED", "已验收");
         m.put("REJECTED", "未通过");
         ACCEPT_STATUS_LABEL = Collections.unmodifiableMap(m);
@@ -698,11 +697,12 @@ public class ProjectCycleQueryServiceImpl implements ProjectCycleQueryService {
         return build;
     }
 
-    /** 验收维度 groupKey（直接用验收管理真实存储的枚举字符串）。空值/无记录当作 PENDING 兜底。
-     *  注意：方案5 专门统计验收管理，不卡 approvalStatus——未审批项目默认为 PENDING。 */
+    /** 验收维度 groupKey（直接用验收管理真实存储的枚举字符串）。
+     *  空值/无记录当作 PENDING 兜底；APPLYING 统一归并到 PENDING，避免两个 label 相同的分组。 */
     private String computeAcceptStatusKey(ProjectCycleRawVO row) {
         String accept = row.getAcceptStatusDetail();
-        if (accept == null || accept.isBlank() || "PENDING".equalsIgnoreCase(accept)) return "PENDING";
+        if (accept == null || accept.isBlank()) return "PENDING";
+        if ("PENDING".equalsIgnoreCase(accept) || "APPLYING".equalsIgnoreCase(accept)) return "PENDING";
         return accept;
     }
 

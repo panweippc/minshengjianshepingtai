@@ -174,34 +174,7 @@
           <div v-if="sidebar.byAcceptStatus.length === 0" class="empty-hint">暂无数据</div>
         </div>
 
-        <!-- 方案6：按项目状态统计（兼容旧双维度） -->
-        <div class="filter-section">
-          <div class="section-header">
-            <el-radio :model-value="query.queryType" label="status" @change="switchQueryTypeOnly('status')">
-              <span class="section-title-inline">按项目状态统计（双维）</span>
-            </el-radio>
-          </div>
-          <div class="section-sub">
-            <span>项目状态（{{ sidebar.byStatus.length }}）</span>
-          </div>
-          <div
-            v-for="item in sidebar.byStatus"
-            :key="item.value"
-            class="stat-item"
-            :class="{
-              active: query.queryType === 'status' && query.groupValue && item.value === query.groupValue,
-              disabled: query.queryType !== 'status'
-            }"
-            @click="onSidebarItemClick('status', item.value)"
-          >
-            <span class="stat-check" />
-            <span class="stat-label">{{ item.label }}</span>
-            <span class="stat-count">{{ item.count }}</span>
-          </div>
-          <div v-if="sidebar.byStatus.length === 0" class="empty-hint">暂无数据</div>
-        </div>
-
-        <!-- 方案5：按所属村组统计 -->
+        <!-- 方案6：按所属村组统计 -->
         <div class="filter-section">
           <div class="section-header">
             <el-radio :model-value="query.queryType" label="village" @change="switchQueryTypeOnly('village')">
@@ -284,8 +257,8 @@
             </el-table-column>
           </template>
 
-          <!-- 方案4/5/6（施工/验收/旧 status）：仅涉及户数 + 公建设施数 -->
-          <template v-else-if="query.queryType === 'build_status' || query.queryType === 'accept_status' || query.queryType === 'status'">
+          <!-- 方案4/5（施工/验收）：仅涉及户数 + 公建设施数 -->
+          <template v-else-if="query.queryType === 'build_status' || query.queryType === 'accept_status'">
             <el-table-column prop="householdCount" label="涉及户数（户）" min-width="110" align="right">
               <template #default="{ row }">
                 <span class="num-text" :class="{ 'grand-total': row.grandTotal }">{{ row.householdCount }}</span>
@@ -335,7 +308,6 @@
             <div v-if="query.queryType === 'establish'">按立项状态统计：待立项/已立项按立项日期筛选、已归档按归档时间筛选；仅统计涉及户数、公建设施数；</div>
             <div v-else-if="query.queryType === 'build_status'">按施工状态统计：单一施工维度（未开工/施工中/已完工），每条明细只落一个分组，总计 = 各分组之和；已归档项目不参与统计；</div>
             <div v-else-if="query.queryType === 'accept_status'">按验收状态统计：单一验收维度（待验收/已验收/未通过），每条明细只落一个分组，总计 = 各分组之和；已归档项目不参与统计；</div>
-            <div v-else-if="query.queryType === 'status'">按项目状态统计保留旧口径（双维）：施工维度 + 验收维度同时展示，同一明细可同时计入两类，故各分组之和可大于总计；已归档项目不参与统计；建议改用上方独立的「按施工状态统计」或「按验收状态统计」。</div>
           </div>
         </div>
       </el-card>
@@ -465,12 +437,11 @@ const sidebar = ref<{
   byEstablish:     SidebarItem[]
   byBuildStatus:   SidebarItem[]
   byAcceptStatus:  SidebarItem[]
-  byStatus:        SidebarItem[]
   byVillage:       SidebarItem[]
 }>({
   byCategory: [], bySource: [], byEstablish: [],
   byBuildStatus: [], byAcceptStatus: [],
-  byStatus: [], byVillage: []
+  byVillage: []
 })
 
 // ===================== 计算属性 =====================
@@ -483,7 +454,6 @@ const groupHeader = computed(() => {
     establish: '立项状态',
     build_status: '施工状态',
     accept_status: '验收状态',
-    status: '项目状态',
     village: '所属村组'
   }
   return m[query.queryType] || '分组字段'
@@ -629,13 +599,12 @@ async function buildSidebarFromStat() {
     if (type === 'establish')     sidebar.value.byEstablish     = list
     if (type === 'build_status')  sidebar.value.byBuildStatus   = list
     if (type === 'accept_status') sidebar.value.byAcceptStatus  = list
-    if (type === 'status')        sidebar.value.byStatus        = list
     if (type === 'village')       sidebar.value.byVillage       = list
   }
   const allTypes: QueryType[] = [
     'category', 'source', 'establish',
     'build_status', 'accept_status',
-    'status', 'village'
+    'village'
   ]
   for (const t of allTypes) {
     try {

@@ -174,13 +174,16 @@ public interface ProjectCycleQueryMapper {
     List<AcceptanceStat> selectAcceptanceStatus();
 
     /**
-     * 查询方案4专用明细：t_project_construction 三级明细节点（node_level=3）粒度。
-     * 每个农户/设施一条，自带 build_status 和 accept_status，用于按明细粒度决定项目状态。
-     * 同时也 LEFT JOIN approval、declare、archive、fund 等表，让返回行尽量和 selectRawList 对齐
-     * （Service 层的 buildGroupedRows / buildRow / buildGlobalSummary 可以直接复用）。
+     * 查询方案4/5专用明细：以立项明细（t_project_approval_detail）为主表，
+     * LEFT JOIN 施工节点 / 验收明细节点。
      *
-     * <p>业务约束：已归档项目（accept_status=ARCHIVED 或存在归档记录）属于生命周期终点，
-     * 不计入按项目状态统计，避免归档项目被统计成"已验收"。</p>
+     * <p>主表换成立项明细的理由：刚从立项审批通过、还没在施工管理模块建过任何施工节点的明细行，
+     * 旧 SQL 以 t_project_construction 为主表会直接 INNER 掉，导致"未开工"分组统计为 0。
+     * 现在无论施工节点是否存在，每条审批通过的明细都出一行：
+     *   - 有施工巡检节点 → 取最近一次 build_status（NOT_STARTED / IN_PROGRESS / COMPLETED）
+     *   - 无施工巡检节点 → IFNULL 兜底为 NOT_STARTED，计入"未开工"分组
+     *
+     * 验收维度同理：有验收记录取最新 accept_status，无则兜底 PENDING（待验收）。</p>
      */
     @Select("<script>" +
             " SELECT " +
@@ -201,16 +204,25 @@ public interface ProjectCycleQueryMapper {
             "   cd.id AS detailId, " +
             "   cd.target_name AS detailTargetName, " +
             "   cd.detail_type AS detailType, " +
-            "   c.build_status AS buildStatus, " +
+            "   IFNULL(c.build_status, 'NOT_STARTED') AS buildStatus, " +
             "   IFNULL(ac.accept_status, 'PENDING') AS acceptStatusDetail, " +
             "   CASE WHEN cd.detail_type = 'HOUSEHOLD' THEN 1 ELSE 0 END AS householdCount, " +
             "   CASE WHEN cd.detail_type = 'FACILITY' THEN 1 ELSE 0 END AS facilityCount, " +
             "   IFNULL(fund.total_fund, 0) AS totalFund " +
-            " FROM t_project_construction c " +
-            " LEFT JOIN t_project_approval a ON a.id = c.approval_id AND a.deleted = 0 " +
-            " LEFT JOIN t_project_approval_declare d ON d.id = c.declare_id AND d.deleted = 0 " +
-            " LEFT JOIN t_project_approval_detail cd ON cd.id = c.detail_id AND cd.deleted = 0 " +
-            // 验收状态只取每条明细最新一次 DETAIL 记录，避免历史 REJECTED 重复计入
+            // 主表换成立项明细，确保刚审批通过、还没建施工节点的明细也能出来
+            " FROM t_project_approval_detail cd " +
+            " INNER JOIN t_project_approval_declare d ON d.id = cd.declare_id AND d.deleted = 0 " +
+            " INNER JOIN t_project_approval a ON a.id = d.approval_id AND a.deleted = 0 AND a.status = 'APPROVED' " +
+            // LEFT JOIN 施工节点：一条 detail 理论上对应一条 node_level=3 节点；若有多条（巡检日志场景），
+            // 子查询取 build_status 非空的最新一条，保证"最近的施工状态"。
+            " LEFT JOIN (" +
+            "   SELECT detail_id, " +
+            "     MAX(CASE WHEN build_status IS NOT NULL THEN build_status END) AS build_status " +
+            "   FROM t_project_construction " +
+            "   WHERE deleted = 0 AND node_level = 3 " +
+            "   GROUP BY detail_id" +
+            " ) c ON c.detail_id = cd.id " +
+            // 验收状态取每条明细最新一次 DETAIL 记录，避免历史 REJECTED 重复计入
             " LEFT JOIN (" +
             "   SELECT approval_id, detail_id, accept_status FROM (" +
             "     SELECT approval_id, detail_id, accept_status, " +
@@ -219,7 +231,7 @@ public interface ProjectCycleQueryMapper {
             "     FROM t_project_acceptance " +
             "     WHERE deleted = 0 AND node_type = 'DETAIL' AND detail_id IS NOT NULL" +
             "   ) t WHERE t.rn = 1" +
-            " ) ac ON ac.approval_id = c.approval_id AND ac.detail_id = c.detail_id " +
+            " ) ac ON ac.approval_id = a.id AND ac.detail_id = cd.id " +
             " LEFT JOIN t_project_archive ar ON ar.approval_id = a.id AND ar.deleted = 0 " +
             " LEFT JOIN (" +
             "   SELECT approval_id, SUM(amount) AS total_fund " +
@@ -227,20 +239,15 @@ public interface ProjectCycleQueryMapper {
             "   WHERE deleted = 0 AND node_level = 1 AND fund_type = '2' " +
             "   GROUP BY approval_id" +
             " ) fund ON fund.approval_id = a.id " +
-            // node_level 从强制 3 放宽为 1/2/3：施工管理默认数据多是项目级，也要纳入；
-            // a.status 不硬编码 APPROVED：未审批数据 Service 层 computeBuildStatusKey 会直接跳过
-            " WHERE c.deleted = 0 AND c.node_level IN (1,2,3) " +
-            // ARCHIVED 过滤挪到 Service 层，由调用方决定要不要排除：
-            //   方案6（status 双维）排除归档，方案4（build_status）/方案5（accept_status）
-            //   是独立施工/验收查询，应该统计全量（包括已归档，因为归档项目施工验收状态依然存在）
-            "   AND ar.id IS NULL " +
+            // 已归档项目保留：施工/验收状态是项目生命周期的客观属性，归档不代表数据消失
+            " WHERE cd.deleted = 0 " +
             " <if test='p.regionCodes != null and p.regionCodes.size() &gt; 0'>" +
             "   AND a.region_code IN " +
             "   <foreach collection='p.regionCodes' item='rc' open='(' separator=',' close=')'>" +
             "     #{rc}" +
             "   </foreach>" +
             " </if>" +
-            " ORDER BY c.node_level, a.id DESC, cd.id DESC" +
+            " ORDER BY a.id DESC, cd.id DESC" +
             "</script>")
     List<ProjectCycleRawVO> selectStatusDetailRaw(@Param("p") QueryParams p);
 
