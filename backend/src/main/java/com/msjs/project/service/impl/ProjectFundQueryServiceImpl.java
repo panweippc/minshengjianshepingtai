@@ -1,11 +1,15 @@
 package com.msjs.project.service.impl;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.msjs.project.common.Constants;
 import com.msjs.project.common.LoginUser;
 import com.msjs.project.common.UserContext;
+import com.msjs.project.entity.ProjectApproval;
+import com.msjs.project.entity.ProjectApprovalDeclare;
 import com.msjs.project.entity.SysRegion;
 import com.msjs.project.entity.SysDict;
 import com.msjs.project.mapper.FundQueryMapper;
+import com.msjs.project.mapper.ProjectApprovalDeclareMapper;
 import com.msjs.project.mapper.ProjectApprovalMapper;
 import com.msjs.project.mapper.SysRegionMapper;
 import com.msjs.project.service.ProjectFundQueryService;
@@ -40,12 +44,14 @@ public class ProjectFundQueryServiceImpl implements ProjectFundQueryService {
     private final SysDictService dictService;
     private final SysRegionMapper regionMapper;
     private final ProjectApprovalMapper approvalMapper;
+    private final ProjectApprovalDeclareMapper approvalDeclareMapper;
 
     // ============== 对外接口 ==============
 
     @Override
     public FundStatVO stat(String year, String regionCode, String groupType, String groupValue) {
-        List<FundDetailRowVO> allRaw = collectAll(regionCode, year);
+        FundQueryMapper.QueryParams params = buildQueryParams(regionCode, year);
+        List<FundDetailRowVO> allRaw = collectAll(params);
         applyDictLabels(allRaw);
 
         FundStatVO vo = new FundStatVO();
@@ -61,7 +67,7 @@ public class ProjectFundQueryServiceImpl implements ProjectFundQueryService {
         // 不能用原始 fund_type 字段做预过滤，直接交给专门逻辑按业务 key 筛选输出
         List<FundStatVO.Row> rows;
         if ("fundType".equals(groupType)) {
-            rows = buildFundTypeSpecificRows(allRaw, groupValue);
+            rows = buildFundTypeSpecificRows(allRaw, groupValue, params);
         } else {
             // 其他维度：groupValue 预先过滤
             List<FundDetailRowVO> filtered = allRaw;
@@ -82,10 +88,14 @@ public class ProjectFundQueryServiceImpl implements ProjectFundQueryService {
     public List<FundDetailRowVO> detailList(String year, String regionCode,
                                             String groupType, String groupValue,
                                             String villageName) {
-        List<FundDetailRowVO> all = collectAll(regionCode, year);
+        List<FundDetailRowVO> all = collectAll(buildQueryParams(regionCode, year));
         applyDictLabels(all);
         attachAttachCount(all);
 
+        // 拨付资金来源维度的明细口径必须和统计表一致：只取资金类型=拨付的记录
+        if ("fundSource".equals(groupType)) {
+            all = all.stream().filter(this::isPayFundRow).collect(Collectors.toList());
+        }
         // 1) 大分组过滤
         if (groupType != null && groupValue != null && !groupValue.isBlank()) {
             all = all.stream().filter(row -> matchGroup(row, groupType, groupValue))
@@ -106,8 +116,7 @@ public class ProjectFundQueryServiceImpl implements ProjectFundQueryService {
     // ============== 内部 ==============
 
     /** 三段独立查询合并，按 createTime DESC + id DESC 排序 */
-    private List<FundDetailRowVO> collectAll(String regionCode, String year) {
-        FundQueryMapper.QueryParams p = buildQueryParams(regionCode, year);
+    private List<FundDetailRowVO> collectAll(FundQueryMapper.QueryParams p) {
         List<FundDetailRowVO> all = new ArrayList<>();
         all.addAll(fundQueryMapper.selectLevel1(p));
         all.addAll(fundQueryMapper.selectLevel2(p));
@@ -281,7 +290,7 @@ public class ProjectFundQueryServiceImpl implements ProjectFundQueryService {
      *
      * <p>固定输出 5 行大分组，每行内部再按 village 子分桶：</p>
      * <ol>
-     *   <li>预算（项目预算）= 立项项目 t_project_approval.budget 之和</li>
+     *   <li>预算（项目预算）= 筛选范围内全部已通过立项项目 t_project_approval.budget 之和（不依赖资金流水）</li>
      *   <li>追加申请 = nodeLevel=1 AND fund_type='1'（字典"申请"）</li>
      *   <li>拨付     = nodeLevel=1 AND (fund_type='2' OR fund_type IS NULL)（字典"拨付" + 未填归入）</li>
      *   <li>下拨     = nodeLevel=2（二级下拨，不含三级到户/公建明细下拨）</li>
@@ -291,8 +300,10 @@ public class ProjectFundQueryServiceImpl implements ProjectFundQueryService {
      *
      * @param groupValue 左侧单选某一资金类型时的业务 key（budget/apply/approve/pay/other/allocate/balance）；
      *                   为空时输出全部类型，非空时只输出所选类型行
+     * @param params     当前查询的数据权限 / 区划 / 年度范围，预算行需要据此独立查询立项项目
      */
-    private List<FundStatVO.Row> buildFundTypeSpecificRows(List<FundDetailRowVO> all, String groupValue) {
+    private List<FundStatVO.Row> buildFundTypeSpecificRows(List<FundDetailRowVO> all, String groupValue,
+                                                           FundQueryMapper.QueryParams params) {
         List<FundStatVO.Row> out = new ArrayList<>();
 
         // fund_type=2 或 null（拨付）, fund_type='批复'字典值, fund_type='其他'字典值
@@ -337,11 +348,38 @@ public class ProjectFundQueryServiceImpl implements ProjectFundQueryService {
                 }).toList();
 
         // ---- ① 预算 ----
-        Set<Long> approvalIds = all.stream().map(FundDetailRowVO::getApprovalId)
-                .filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
-        BigDecimal totalBudget = approvalIds.isEmpty() ? BigDecimal.ZERO : approvalMapper.selectBudgetSumByIds(approvalIds);
-        out.add(buildOneRow("budget", "预算", "全部村组", Collections.emptyList(), true, false, null));
-        out.get(out.size() - 1).setAmount(totalBudget == null ? BigDecimal.ZERO : totalBudget);
+        // 预算在立项项目层面（t_project_approval.budget），没有独立的资金流水，因此笔数为 0。
+        // 注意：预算不能只在"有资金流水的项目"里统计，否则没有流水但已立项的项目会被漏掉；
+        // 这里按当前数据权限 + 区划 + 年度，直接统计全部已通过立项项目的预算、项目数与村组覆盖。
+        List<ProjectApproval> budgetApprovals = listBudgetApprovals(params);
+        BigDecimal totalBudget = BigDecimal.ZERO;
+        Set<Long> budgetApprovalIds = new LinkedHashSet<>();
+        for (ProjectApproval approval : budgetApprovals) {
+            budgetApprovalIds.add(approval.getId());
+            totalBudget = totalBudget.add(approval.getBudget() == null ? BigDecimal.ZERO : approval.getBudget());
+        }
+        FundStatVO.Row budgetRow = buildOneRow("budget", "预算", "全部村组", Collections.emptyList(), true, false, null);
+        budgetRow.setAmount(totalBudget);
+        budgetRow.setProjectCount(budgetApprovals.size());
+        // 覆盖村组：取项目关联申报单快照里的村组，再合并资金流水里出现的村组（兜底）
+        Set<String> budgetVillages = new LinkedHashSet<>();
+        if (!budgetApprovalIds.isEmpty()) {
+            List<ProjectApprovalDeclare> declares = approvalDeclareMapper.selectList(
+                    new LambdaQueryWrapper<ProjectApprovalDeclare>()
+                            .in(ProjectApprovalDeclare::getApprovalId, budgetApprovalIds));
+            for (ProjectApprovalDeclare declare : declares) {
+                String vn = blankToNull(declare.getVillageName());
+                if (vn != null) budgetVillages.add(vn);
+            }
+        }
+        for (FundDetailRowVO r : all) {
+            String vn = blankToNull(r.getVillageName());
+            if (vn != null && budgetApprovalIds.contains(r.getApprovalId())) {
+                budgetVillages.add(vn);
+            }
+        }
+        budgetRow.setVillageCoverage(budgetVillages.size());
+        out.add(budgetRow);
 
         // ---- ② 追加申请 ----
         out.add(buildOneRow("apply", "追加申请", "全部村组", applyRows, true, false, null));
@@ -374,6 +412,25 @@ public class ProjectFundQueryServiceImpl implements ProjectFundQueryService {
             if (!matched.isEmpty()) return matched;
         }
         return out;
+    }
+
+    /**
+     * 查询「预算」行统计范围内的立项项目：
+     * 已通过状态 + 当前用户数据权限/区划 + 年度（按立项日期，缺省用创建时间）。
+     * 预算不依赖资金流水，因此这里只查立项主表，保证无流水的项目也纳入统计。
+     */
+    private List<ProjectApproval> listBudgetApprovals(FundQueryMapper.QueryParams params) {
+        LambdaQueryWrapper<ProjectApproval> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(ProjectApproval::getStatus, Constants.APPROVAL_STATUS_APPROVED);
+        String year = blankToNull(params.getYear());
+        if (year != null) {
+            wrapper.apply("YEAR(COALESCE(submit_time, create_time)) = {0}", parseIntOr(year, 0));
+        }
+        List<String> regionCodes = params.getRegionCodes();
+        if (regionCodes != null && !regionCodes.isEmpty()) {
+            wrapper.in(ProjectApproval::getRegionCode, regionCodes);
+        }
+        return approvalMapper.selectList(wrapper);
     }
 
     /**
@@ -504,13 +561,10 @@ public class ProjectFundQueryServiceImpl implements ProjectFundQueryService {
         Map<String, List<FundDetailRowVO>> grouped = new LinkedHashMap<>();
         Map<String, String> labels = new HashMap<>();
         for (FundDetailRowVO row : all) {
-            // fundSource 维度只统计拨付（nodeLevel=1 的 fundType='2' 或 null），排除追加申请（fundType='1'）
-            // 下拨（nodeLevel=2/3）也纳入统计，因为资金来源在各层级都有意义
-            if ("fundSource".equals(gt)) {
-                if (row.getNodeLevel() != null && row.getNodeLevel() == 1
-                        && "1".equals(row.getFundType())) {
-                    continue; // 跳过追加申请
-                }
+            // fundSource 维度只统计资金类型=拨付（nodeLevel=1 且 fundType='2' 或 null），
+            // 追加申请、批复、其他以及下拨（nodeLevel=2/3）都不能计入拨付资金来源
+            if ("fundSource".equals(gt) && !isPayFundRow(row)) {
+                continue;
             }
             // nodeLevel 维度：nodeLevel=1 只算拨付（fundType='2' 或 null），排除追加申请/批复/其他
             // nodeLevel=2/3 全量纳入（下拨没有资金类型细分）
@@ -683,6 +737,15 @@ public class ProjectFundQueryServiceImpl implements ProjectFundQueryService {
             case "village"    -> blankToNull(r.getVillageName());
             default -> r.getFundTypeLabel() != null ? r.getFundTypeLabel() : blankToNull(r.getFundType());
         };
+    }
+
+    /**
+     * 是否属于「拨付」资金记录：nodeLevel=1 且 fundType='2' 或为空。
+     * 用于「按拨付资金来源统计」维度，避免把批复/其他类型的资金来源金额混入拨付统计。
+     */
+    private boolean isPayFundRow(FundDetailRowVO row) {
+        return row.getNodeLevel() != null && row.getNodeLevel() == 1
+                && ("2".equals(row.getFundType()) || row.getFundType() == null);
     }
 
     /** detailList 接口里，根据 groupType + groupValue 把明细行过滤出来 */

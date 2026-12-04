@@ -260,15 +260,33 @@
             <el-empty v-if="!fundTree.length" description="暂无资金数据" :image-size="80" />
             <el-table
               v-else
+              ref="fundTableRef"
               :data="fundTree"
               row-key="id"
               :tree-props="{ children: 'children' }"
-              default-expand-all
+              :row-class-name="fundRowClassName"
               border
               size="small"
+              class="archive-tree-table"
+              @row-click="handleFundRowClick"
             >
               <el-table-column label="编号" width="190" show-overflow-tooltip>
-                <template #default="{ row }">{{ row.code || '-' }}</template>
+                <template #default="{ row }">
+                  <span class="tree-node-cell">
+                    <el-icon v-if="row.nodeType === 'declare'" class="tree-node-icon tree-node-icon--folder">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#22619e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.45-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.55 6a2 2 0 0 1-1.94 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>
+                    </el-icon>
+                    <el-icon
+                      v-else-if="row.nodeType === 'detail'"
+                      class="tree-node-icon tree-node-icon--detail"
+                      :class="row.detailType === 'FACILITY' ? 'tree-node-icon--facility' : 'tree-node-icon--household'"
+                    >
+                      <OfficeBuilding v-if="row.detailType === 'FACILITY'" />
+                      <UserFilled v-else />
+                    </el-icon>
+                    <span class="tree-node-text">{{ row.code || '-' }}</span>
+                  </span>
+                </template>
               </el-table-column>
               <el-table-column label="名称" min-width="200" show-overflow-tooltip>
                 <template #default="{ row }">{{ row.name || '-' }}</template>
@@ -295,7 +313,7 @@
               </el-table-column>
               <el-table-column label="操作" width="130" fixed="right">
                 <template #default="{ row }">
-                  <el-button link type="primary" @click="openFundRecords(row)">资金流水</el-button>
+                  <el-button link type="primary" @click.stop="openFundRecords(row)">资金流水</el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -343,15 +361,33 @@
             <el-empty v-if="!acceptanceRows.length" description="暂无验收数据" :image-size="80" />
             <el-table
               v-else
+              ref="acceptanceTableRef"
               :data="acceptanceRows"
               row-key="rowKey"
               :tree-props="{ children: 'children' }"
-              default-expand-all
+              :row-class-name="acceptanceRowClassName"
               border
               size="small"
+              class="archive-tree-table"
+              @row-click="handleAcceptanceRowClick"
             >
               <el-table-column label="编号" width="190" show-overflow-tooltip>
-                <template #default="{ row }">{{ row.code || '-' }}</template>
+                <template #default="{ row }">
+                  <span class="tree-node-cell">
+                    <el-icon v-if="row.nodeType === 'declare'" class="tree-node-icon tree-node-icon--folder">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#22619e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 14 1.45-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.55 6a2 2 0 0 1-1.94 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>
+                    </el-icon>
+                    <el-icon
+                      v-else-if="row.nodeType === 'detail'"
+                      class="tree-node-icon tree-node-icon--detail"
+                      :class="row.detailType === 'FACILITY' ? 'tree-node-icon--facility' : 'tree-node-icon--household'"
+                    >
+                      <OfficeBuilding v-if="row.detailType === 'FACILITY'" />
+                      <UserFilled v-else />
+                    </el-icon>
+                    <span class="tree-node-text">{{ row.code || '-' }}</span>
+                  </span>
+                </template>
               </el-table-column>
               <el-table-column label="名称" min-width="190" show-overflow-tooltip>
                 <template #default="{ row }">{{ row.name || '-' }}</template>
@@ -384,7 +420,7 @@
               </el-table-column>
               <el-table-column label="操作" width="110" fixed="right">
                 <template #default="{ row }">
-                  <el-button link type="primary" @click="openAcceptanceRecords(row)">验收记录</el-button>
+                  <el-button link type="primary" @click.stop="openAcceptanceRecords(row)">验收记录</el-button>
                 </template>
               </el-table-column>
             </el-table>
@@ -604,7 +640,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, type TableInstance } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { getDictByType } from '@/api/dict'
 import { getPresignUrl } from '@/api/file'
@@ -813,6 +849,19 @@ const openDeclareDetails = (row: ArchiveDeclareVO) => {
 
 /* ============ 资金 ============ */
 const fundTree = computed<FundNodeVO[]>(() => (detail.value?.fund ? [detail.value.fund] : []))
+const fundTableRef = ref<TableInstance>()
+
+/** 资金树默认收起：点击整行（箭头图标自带阻止冒泡）切换展开/收起 */
+const handleFundRowClick = (row: FundNodeVO) => {
+  fundTableRef.value?.toggleRowExpansion(row)
+}
+
+/** 资金层级样式：一级项目 / 二级申报 / 三级明细 字号逐级区分 */
+const fundRowClassName = ({ row }: { row: FundNodeVO }): string => {
+  const level = row.nodeType === 'approval' ? 1 : row.nodeType === 'declare' ? 2 : 3
+  return `tree-level-${level}${row.children?.length ? ' tree-parent-row' : ''}`
+}
+
 const fundRecordVisible = ref(false)
 const fundRecordLoading = ref(false)
 const fundRecordTitle = ref('资金流水')
@@ -894,6 +943,8 @@ const openInspectionRecords = async (row: InspectionRow) => {
 interface AcceptanceRow {
   rowKey: string
   nodeType: string
+  /** 明细类型：HOUSEHOLD农户 FACILITY公共基础设施（仅三级） */
+  detailType?: string
   code?: string
   name?: string
   acceptedCount?: number
@@ -911,6 +962,7 @@ const acceptanceRows = computed<AcceptanceRow[]>(() => {
   const convert = (node: AcceptanceNodeVO): AcceptanceRow => ({
     rowKey: `${node.nodeType}_${node.id}`,
     nodeType: node.nodeType,
+    detailType: node.detailType,
     code: node.code,
     name: node.name,
     acceptedCount: node.acceptedCount,
@@ -925,6 +977,18 @@ const acceptanceRows = computed<AcceptanceRow[]>(() => {
   const root = detail.value?.acceptance
   return root ? [convert(root)] : []
 })
+const acceptanceTableRef = ref<TableInstance>()
+
+/** 验收树默认收起：点击整行（箭头图标自带阻止冒泡）切换展开/收起 */
+const handleAcceptanceRowClick = (row: AcceptanceRow) => {
+  acceptanceTableRef.value?.toggleRowExpansion(row)
+}
+
+/** 验收层级样式：一级项目 / 二级申报 / 三级明细 字号逐级区分 */
+const acceptanceRowClassName = ({ row }: { row: AcceptanceRow }): string => {
+  const level = row.nodeType === 'project' ? 1 : row.nodeType === 'declare' ? 2 : 3
+  return `tree-level-${level}${row.children?.length ? ' tree-parent-row' : ''}`
+}
 
 const acceptanceLevelLabel = (nodeType?: string): string => {
   if (nodeType === 'project') return '项目'
@@ -1102,6 +1166,74 @@ onMounted(async () => {
   min-height: 0;
   overflow-y: auto;
   padding-right: 4px;
+}
+
+/* 资金 / 验收树形表格：默认收起，整行可点击展开；三级字号逐级区分（与资金管理列表一致） */
+.archive-tree-table :deep(.tree-parent-row) {
+  cursor: pointer;
+}
+
+.archive-tree-table :deep(.tree-level-1) {
+  font-size: 14px;
+  font-weight: 600;
+  color: #1f2d3d;
+}
+
+.archive-tree-table :deep(.tree-level-2) {
+  font-size: 13px;
+  font-weight: 500;
+  color: #3a4a5a;
+}
+
+.archive-tree-table :deep(.tree-level-3) {
+  font-size: 12px;
+  font-weight: 400;
+  color: #6b7c8c;
+}
+
+/* 树形节点首列：二级文件夹图标、三级明细类型图标，与资金管理列表保持一致 */
+.tree-node-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tree-node-icon {
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.tree-node-icon--folder {
+  font-size: 14px;
+}
+
+/* 三级明细：圆形底色图标，农户浅蓝、公共基础设施浅橙 */
+.tree-node-icon--detail {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 11px;
+}
+
+.tree-node-icon--household {
+  background: #eef4fb;
+  color: #22619e;
+}
+
+.tree-node-icon--facility {
+  background: #fdf6ec;
+  color: #e6a23c;
+}
+
+.tree-node-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 立项页签附件：文件名可点击预览，右侧下载图标 */

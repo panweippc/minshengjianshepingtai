@@ -7,8 +7,6 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
-import java.math.BigDecimal;
-import java.util.Collection;
 import java.util.List;
 
 @Mapper
@@ -48,24 +46,4 @@ public interface ProjectApprovalMapper extends BaseMapper<ProjectApproval> {
             </script>
             """)
     List<ProjectProgressVO> selectProjectProgress(@Param("regionPrefix") String regionPrefix);
-
-    /**
-     * 统计指定 approvalId 集合的项目预算总额
-     * 用于"按资金类型"分组维度中「预算」行的金额计算
-     * WHERE id IN (...) AND deleted=0 AND budget IS NOT NULL
-     */
-    @Select({
-            "<script>",
-            "SELECT COALESCE(SUM(budget), 0)",
-            "FROM t_project_approval",
-            "WHERE deleted = 0 AND budget IS NOT NULL",
-            "  <if test='ids != null and ids.size() > 0'>",
-            "    AND id IN",
-            "    <foreach collection='ids' item='id' open='(' separator=',' close=')'>",
-            "      #{id}",
-            "    </foreach>",
-            "  </if>",
-            "</script>"
-    })
-    BigDecimal selectBudgetSumByIds(@Param("ids") Collection<Long> ids);
 }
