@@ -100,7 +100,8 @@ public class DeclarationServiceImpl implements DeclarationService {
     public PageVO<DeclarationDetailVO> page(long pageNum, long pageSize, String title,
                                             String declarationType, String declarationCategory,
                                             String status, String townCode, String villageGroupCode) {
-        // 申报管理模块：谁创建的申报单，只能在自己的账号里看到——强制以当前登录用户名过滤 create_by
+        // 申报管理模块：按当前登录用户区划权限过滤（全部/本区及以下/本区），
+        // 不再限制 create_by，保证系统管理员可查看所有乡镇的申报数据
         LoginUser me = UserContext.get();
         if (me == null || me.getUsername() == null) {
             throw new BizException("登录已过期");
@@ -115,7 +116,6 @@ public class DeclarationServiceImpl implements DeclarationService {
         else if ("established".equals(status)) targetAuditStatuses = Collections.singletonList("established");
 
         LambdaQueryWrapper<Declaration> wrapper = new LambdaQueryWrapper<Declaration>()
-                .eq(Declaration::getCreateBy, me.getUsername())
                 .like(isNotBlank(title), Declaration::getTitle, isNotBlank(title) ? title.trim() : null)
                 .eq(isNotBlank(declarationType), Declaration::getDeclarationType, declarationType)
                 .eq(isNotBlank(declarationCategory), Declaration::getDeclarationCategory, declarationCategory)
@@ -240,10 +240,32 @@ public class DeclarationServiceImpl implements DeclarationService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public Long add(DeclarationSaveDTO dto) {
-        // 1. 登录人乡镇：后端自己解析，和前端回传值做一致性校验，防止前端篡改
+        // 1. 登录人乡镇：后端自己解析，和前端回传值做一致性校验，防止前端篡改；
+        //    全部数据权限（系统管理员）允许选择任意乡镇
         UserRegionVO userRegion = resolveUserTown();
-        if (isNotBlank(dto.getTownCode()) && !dto.getTownCode().trim().equals(userRegion.getTownCode())) {
-            throw new BizException("所属乡镇与当前登录人归属不一致，不允许修改");
+        LoginUser currentLogin = UserContext.get();
+        boolean allDataScope = currentLogin != null && currentLogin.getDataScope() != null
+                && currentLogin.getDataScope() == Constants.DATA_SCOPE_ALL;
+        String townCode;
+        String townName;
+        if (allDataScope) {
+            if (!isNotBlank(dto.getTownCode())) {
+                throw new BizException("所属乡镇不能为空");
+            }
+            SysRegion townRegion = regionMapper.selectOne(new LambdaQueryWrapper<SysRegion>()
+                    .eq(SysRegion::getCode, dto.getTownCode().trim()));
+            if (townRegion == null || townRegion.getLevel() == null
+                    || townRegion.getLevel() != Constants.REGION_LEVEL_TOWN) {
+                throw new BizException("所属乡镇不存在或区划层级不正确");
+            }
+            townCode = townRegion.getCode();
+            townName = townRegion.getName();
+        } else {
+            if (isNotBlank(dto.getTownCode()) && !dto.getTownCode().trim().equals(userRegion.getTownCode())) {
+                throw new BizException("所属乡镇与当前登录人归属不一致，不允许修改");
+            }
+            townCode = userRegion.getTownCode();
+            townName = userRegion.getTownName();
         }
         // 2. 村组校验：必须存在且在登录人当前区划及子级范围内（村级账号不能跨村选）
         SysRegion vgRegion = validateVillageGroupBelongToCurrentUser(dto.getVillageGroupCode());
@@ -275,8 +297,8 @@ public class DeclarationServiceImpl implements DeclarationService {
         declaration.setBusinessCode(businessCode);
         declaration.setDeclarationDate(dto.getDeclarationDate() != null ? dto.getDeclarationDate() : java.time.LocalDate.now());
         declaration.setTitle(trimToNull(dto.getTitle()));
-        declaration.setTownCode(userRegion.getTownCode());
-        declaration.setTownName(userRegion.getTownName());
+        declaration.setTownCode(townCode);
+        declaration.setTownName(townName);
         declaration.setVillageGroupCode(vgRegion.getCode());
         declaration.setVillageGroupName(vgRegion.getName());
         declaration.setDeclarationType(trimToNull(dto.getDeclarationType()));
@@ -313,9 +335,12 @@ public class DeclarationServiceImpl implements DeclarationService {
             throw new BizException("已通过的申报单不允许编辑");
         }
 
-        // 乡镇不可修改
+        // 乡镇不可修改（全部数据权限账号可编辑任意乡镇的申报单）
         UserRegionVO userRegion = resolveUserTown();
-        if (!exist.getTownCode().equals(userRegion.getTownCode())) {
+        LoginUser editLogin = UserContext.get();
+        boolean editAllScope = editLogin != null && editLogin.getDataScope() != null
+                && editLogin.getDataScope() == Constants.DATA_SCOPE_ALL;
+        if (!editAllScope && !exist.getTownCode().equals(userRegion.getTownCode())) {
             throw new BizException("所属乡镇不可修改");
         }
         // 村组校验：必须在登录人当前区划及子级范围内（村级账号不能跨村选）
@@ -503,8 +528,11 @@ public class DeclarationServiceImpl implements DeclarationService {
         else if ("established".equals(status)) targetAuditStatuses = Collections.singletonList("established");
 
         Page<Declaration> page = new Page<>(pageNum, pageSize);
+        // 全部数据权限（系统管理员）：查看所有乡镇的申报，不限制接收审核人；
+        // 其余账号仍只查看指派给本人的待审核申报
+        boolean allData = me.getDataScope() != null && me.getDataScope() == Constants.DATA_SCOPE_ALL;
         LambdaQueryWrapper<Declaration> wrapper = new LambdaQueryWrapper<Declaration>()
-                .eq(Declaration::getRecipientUserId, me.getUserId())
+                .eq(!allData, Declaration::getRecipientUserId, me.getUserId())
                 .like(isNotBlank(title), Declaration::getTitle, isNotBlank(title) ? title.trim() : null)
                 .eq(isNotBlank(declarationType), Declaration::getDeclarationType, declarationType)
                 .eq(isNotBlank(declarationCategory), Declaration::getDeclarationCategory, declarationCategory)
@@ -789,14 +817,18 @@ public class DeclarationServiceImpl implements DeclarationService {
 
     @Override
     public List<Map<String, Object>> listRecipients(String keyword) {
-        Set<String> allowedRegionCodes = resolveRecipientRegionCodes();
-        if (allowedRegionCodes.isEmpty()) {
+        LoginUser recipientLogin = UserContext.get();
+        // 全部数据权限（系统管理员）：可选择所有乡镇的审核人
+        boolean allScope = recipientLogin != null && recipientLogin.getDataScope() != null
+                && recipientLogin.getDataScope() == Constants.DATA_SCOPE_ALL;
+        Set<String> allowedRegionCodes = allScope ? null : resolveRecipientRegionCodes();
+        if (!allScope && (allowedRegionCodes == null || allowedRegionCodes.isEmpty())) {
             return Collections.emptyList();
         }
         LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<SysUser>()
                 .eq(SysUser::getStatus, 1)
                 .ne(SysUser::getUsername, "admin")
-                .in(SysUser::getRegionCode, allowedRegionCodes)
+                .in(!allScope, SysUser::getRegionCode, allowedRegionCodes)
                 .and(isNotBlank(keyword), w -> w
                         .like(SysUser::getRealName, keyword)
                         .or()
@@ -1584,6 +1616,11 @@ public class DeclarationServiceImpl implements DeclarationService {
         }
         LoginUser loginUser = UserContext.get();
         String userRegionCode = loginUser == null ? null : loginUser.getRegionCode();
+        if (loginUser != null && loginUser.getDataScope() != null
+                && loginUser.getDataScope() == Constants.DATA_SCOPE_ALL) {
+            // 全部数据权限（系统管理员）：可选择任意乡镇下的村组
+            return vgRegion;
+        }
         if (!isNotBlank(userRegionCode)) {
             // 管理员未绑定区划，不限制
             return vgRegion;

@@ -25,8 +25,12 @@
         >
           <template #default="{ data }">
             <span class="tree-node">
-              <el-icon class="tree-node-icon" :class="{ 'is-town': data.regionType === '1' }">
-                <LocationFilled v-if="data.regionType === '1'" />
+              <el-icon
+                class="tree-node-icon"
+                :class="{ 'is-town': data.regionType === '1', 'is-county': isCountyNode(data) }"
+              >
+                <OfficeBuilding v-if="isCountyNode(data)" />
+                <LocationFilled v-else-if="data.regionType === '1'" />
                 <Folder v-else />
               </el-icon>
               <span class="tree-node-name">{{ data.name }}</span>
@@ -452,6 +456,9 @@ interface FacilityFormModel {
 const treeRef = ref<{ setCurrentKey: (key?: string) => void; filter: (value: string) => void }>()
 const treeProps = { label: 'name', children: 'children' }
 const treeData = ref<VillageTreeVO[]>([])
+
+/** 区县级分组节点（如「全部乡镇」）：图标与乡镇、村组区分 */
+const isCountyNode = (data: VillageTreeVO) => Number(data.level) < 4
 const selectedTreeNode = ref<VillageTreeVO | null>(null)
 
 /** 区划树搜索关键字 */
@@ -1075,6 +1082,9 @@ onMounted(() => {
 }
 .tree-node-icon.is-town {
   color: #22619e;
+}
+.tree-node-icon.is-county {
+  color: #13a8a8;
 }
 .tree-node-name {
   flex: 1;

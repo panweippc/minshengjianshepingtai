@@ -462,7 +462,21 @@
           <el-row :gutter="16">
             <el-col :span="12">
               <el-form-item label="所属乡镇" prop="townCode">
-                <el-input :model-value="userTownName" disabled placeholder="系统自动回填" />
+                <el-select
+                  v-if="isAllScope && dialogMode !== 'edit'"
+                  v-model="form.townCode"
+                  placeholder="请选择乡镇"
+                  style="width: 100%"
+                  @change="onTownChange"
+                >
+                  <el-option
+                    v-for="t in townOptions"
+                    :key="t.code"
+                    :label="t.name"
+                    :value="t.code"
+                  />
+                </el-select>
+                <el-input v-else :model-value="userTownName" disabled placeholder="系统自动回填" />
               </el-form-item>
             </el-col>
             <el-col :span="12">
@@ -899,6 +913,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { Plus, Upload, Loading, Paperclip, Document, Download, Close } from '@element-plus/icons-vue'
 import { useUserStore } from '@/stores/user'
+import { getRegionList } from '@/api/region'
+import type { RegionVO } from '@/types/system'
 import { getDictByType } from '@/api/dict'
 import { uploadFile as uploadFileToServer, getPresignUrl } from '@/api/file'
 import {
@@ -1465,6 +1481,10 @@ function parseFieldDiff(s: string | null | undefined) {
 // 当前登录人乡镇（弹窗初始化时拿）
 const userTown = ref<UserRegionVO>({})
 const userTownName = computed(() => userTown.value.townName || userTown.value.currentRegionName || '未绑定区划')
+/** 是否全部数据权限（系统管理员）：所属乡镇可自由选择 */
+const isAllScope = computed(() => store.userInfo?.dataScope === 1)
+/** 乡镇选项（全部数据权限账号可用） */
+const townOptions = ref<RegionVO[]>([])
 
 // 弹窗表单：一组附件 = 一个附件类型 + 多个文件 + 备注
 interface AttachmentFile {
@@ -1541,29 +1561,65 @@ function hasSavedDetailResources(saved: any): boolean {
 // ================== 弹窗打开时 ==================
 async function onDialogOpen() {
   if (dialogMode.value === 'detail') return
+  // 全部数据权限账号：加载全部乡镇供选择
+  if (isAllScope.value) {
+    await loadTownOptions()
+  }
+  // 编辑模式：乡镇以单据为准，由 openEdit 回填
+  if (dialogMode.value === 'edit') return
   // 拿当前登录人乡镇
-  const ur = await getCurrentUserRegion()
+  const ur = await getCurrentUserRegion().catch(() => ({ data: {} } as any))
   userTown.value = ur.data || {}
-  if (!userTown.value.townCode) {
+  if (!form.townCode) {
+    form.townCode = userTown.value.townCode || ''
+  }
+  // 全部数据权限账号若未绑定乡镇（区划在区县级），不报错，等待手动选择乡镇
+  if (!form.townCode) {
+    if (isAllScope.value) return
     ElMessage.error('未找到您所属的乡镇区划，请联系管理员绑定区划')
     dialogVisible.value = false
     return
   }
-  form.townCode = userTown.value.townCode
   // 拉村组列表
   await loadVillageGroups()
-  // 新建模式：默认选第一个村组；编辑模式：保留 openEdit 回调里将要回填的 villageGroupCode，不要强制覆盖
-  if (dialogMode.value === 'add' && villageGroupOpts.value.length > 0) {
+  // 新建模式：默认选第一个村组
+  if (villageGroupOpts.value.length > 0) {
     form.villageGroupCode = villageGroupOpts.value[0].code
   }
-  // 编辑模式下 detail 回填由 openEdit 里 getDeclarationDetail 的异步回调负责（回填时会按已保存的村组自动拉农户/公建池并勾选）
+}
+
+/** 加载全部乡镇选项（仅全部数据权限账号使用） */
+async function loadTownOptions() {
+  try {
+    const res = await getRegionList()
+    townOptions.value = (res.data || []).filter((r) => r.level === 4)
+  } catch {
+    townOptions.value = []
+  }
+}
+
+/** 管理员切换乡镇：清空已选村组与明细，重新加载村组 */
+function onTownChange() {
+  form.villageGroupCode = ''
+  villageGroupOpts.value = []
+  householdPool.value = []
+  householdSelection.value = []
+  form.householdIds = []
+  facilityPool.value = []
+  facilitySelection.value = []
+  form.facilityIds = []
+  loadVillageGroups().then(() => {
+    if (villageGroupOpts.value.length > 0) {
+      form.villageGroupCode = villageGroupOpts.value[0].code
+    }
+  })
 }
 
 async function loadVillageGroups() {
-  if (!userTown.value.townCode) return
+  if (!form.townCode) return
   vgLoading.value = true
   try {
-    const res = await getVillageGroups(userTown.value.townCode)
+    const res = await getVillageGroups(form.townCode)
     villageGroupOpts.value = res.data || []
   } finally {
     vgLoading.value = false

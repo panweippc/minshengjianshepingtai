@@ -29,9 +29,10 @@
               <el-icon
                 v-if="data.regionType !== '3'"
                 class="tree-node-icon"
-                :class="{ 'is-town': data.regionType === '1' }"
+                :class="{ 'is-town': data.regionType === '1', 'is-county': isCountyNode(data) }"
               >
-                <LocationFilled v-if="data.regionType === '1'" />
+                <OfficeBuilding v-if="isCountyNode(data)" />
+                <LocationFilled v-else-if="data.regionType === '1'" />
                 <Folder v-else />
               </el-icon>
               <span class="tree-node-name">{{ data.name }}</span>
@@ -464,6 +465,9 @@ interface HouseholdFormModel extends Omit<HouseholdSaveDTO, 'attachments'> {
 const treeRef = ref<{ setCurrentKey: (key?: string) => void; filter: (value: string) => void }>()
 const treeProps = { label: 'name', children: 'children' }
 const treeData = ref<VillageTreeVO[]>([])
+
+/** 区县级分组节点（如「全部乡镇」）：图标与乡镇、村组区分 */
+const isCountyNode = (data: VillageTreeVO) => Number(data.level) < 4
 
 /** 区划树搜索关键字 */
 const treeKeyword = ref('')
@@ -998,6 +1002,9 @@ onMounted(async () => {
 }
 .tree-node-icon.is-town {
   color: #22619e;
+}
+.tree-node-icon.is-county {
+  color: #13a8a8;
 }
 .tree-node-name {
   flex: 1;

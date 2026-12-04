@@ -45,6 +45,8 @@ public final class Constants {
     /** 请求头 Token 名称 */
     public static final String HEADER_TOKEN = "Authorization";
 
+    /** 区划层级：区县 */
+    public static final int REGION_LEVEL_COUNTY = 3;
     /** 区划层级：乡镇 */
     public static final int REGION_LEVEL_TOWN = 4;
     /** 区划层级：村 */
@@ -53,6 +55,8 @@ public final class Constants {
     public static final int REGION_LEVEL_GROUP = 6;
     /** 村委会管理层级起点（乡镇） */
     public static final int REGION_MANAGE_MIN_LEVEL = REGION_LEVEL_TOWN;
+    /** 村委会区划树展示起始层级（区县，用于展示「全部乡镇」等分组节点） */
+    public static final int REGION_TREE_MIN_LEVEL = REGION_LEVEL_COUNTY;
 
     /** 数据权限范围：全部数据 */
     public static final int DATA_SCOPE_ALL = 1;

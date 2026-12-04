@@ -20,8 +20,12 @@
         >
           <template #default="{ data }">
             <span class="tree-node">
-              <el-icon class="tree-node-icon" :class="{ 'is-town': data.regionType === '1' }">
-                <LocationFilled v-if="data.regionType === '1'" />
+              <el-icon
+                class="tree-node-icon"
+                :class="{ 'is-town': data.regionType === '1', 'is-county': isCountyNode(data) }"
+              >
+                <OfficeBuilding v-if="isCountyNode(data)" />
+                <LocationFilled v-else-if="data.regionType === '1'" />
                 <Folder v-else />
               </el-icon>
               <span class="tree-node-name">{{ data.name }}</span>
@@ -240,7 +244,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { LocationFilled, Folder } from '@element-plus/icons-vue'
+import { LocationFilled, Folder, OfficeBuilding } from '@element-plus/icons-vue'
 import type { FormInstance, FormItemRule, FormRules } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { getDictByType } from '@/api/dict'
@@ -372,6 +376,9 @@ const formRules: FormRules = {
   directorPhone: [{ validator: validatePhone, trigger: 'blur' }]
 }
 
+/** 区县级分组节点（如「全部乡镇」）：层级在乡镇之上 */
+const isCountyNode = (data: VillageTreeVO) => Number(data.level) < 4
+
 const regionTypeLabel = (value?: string) => {
   if (!value) return '—'
   const hit = regionTypeOptions.value.find((item) => item.value === value)
@@ -388,7 +395,6 @@ const loadTree = async () => {
   treeData.value = res.data || []
 }
 
-/** 递归统计树节点总数 */
 const loadData = async () => {
   loading.value = true
   try {
@@ -713,6 +719,9 @@ onMounted(() => {
 }
 .tree-node-icon.is-town {
   color: #22619e;
+}
+.tree-node-icon.is-county {
+  color: #13a8a8;
 }
 .tree-node-count {
   flex: 0 0 auto;

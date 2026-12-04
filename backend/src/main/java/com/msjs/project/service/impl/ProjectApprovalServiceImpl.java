@@ -1166,6 +1166,10 @@ public class ProjectApprovalServiceImpl implements ProjectApprovalService {
         if (loginUser == null || !isNotBlank(loginUser.getRegionCode())) {
             return; // 未绑定区划，不限制（兜底）
         }
+        // 全部数据权限（系统管理员）：查看全部乡镇数据，不按所属乡镇过滤
+        if (loginUser.getDataScope() != null && loginUser.getDataScope() == Constants.DATA_SCOPE_ALL) {
+            return;
+        }
         // 立项主表存乡镇 code，所以这里按登录人所属乡镇过滤
         SysRegion town = resolveUserTown();
         if (town == null) {
