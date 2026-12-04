@@ -1,6 +1,7 @@
 package com.msjs.project.controller;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.msjs.project.common.Constants;
 import com.msjs.project.common.LoginUser;
 import com.msjs.project.common.Result;
 import com.msjs.project.common.UserContext;
@@ -44,9 +45,18 @@ public class SysRegionController {
     public Result<List<SysRegion>> list() {
         LoginUser loginUser = UserContext.get();
         String userRegionCode = loginUser == null ? null : loginUser.getRegionCode();
+        // 拥有全部数据权限的账号（如系统管理员）返回全部区划，不受所属区划限制，
+        // 保证用户管理新增用户时可为任意乡镇分配所属区划
+        if (loginUser != null && loginUser.getDataScope() != null
+                && loginUser.getDataScope() == Constants.DATA_SCOPE_ALL) {
+            return Result.ok(regionMapper.selectList(new LambdaQueryWrapper<SysRegion>()
+                    .orderByAsc(SysRegion::getLevel)
+                    .orderByAsc(SysRegion::getSort)));
+        }
         if (!StringUtils.hasText(userRegionCode)) {
             // 兜底：未绑定区划的账号返回全量
             return Result.ok(regionMapper.selectList(new LambdaQueryWrapper<SysRegion>()
+                    .orderByAsc(SysRegion::getLevel)
                     .orderByAsc(SysRegion::getSort)));
         }
 
@@ -78,12 +88,15 @@ public class SysRegionController {
         }
         LoginUser loginUser = UserContext.get();
         String userRegionCode = loginUser == null ? null : loginUser.getRegionCode();
+        // 全部数据权限账号不做下级区划范围限制
+        boolean allData = loginUser != null && loginUser.getDataScope() != null
+                && loginUser.getDataScope() == Constants.DATA_SCOPE_ALL;
 
         LambdaQueryWrapper<SysRegion> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(SysRegion::getParentCode, parentCode.trim());
         wrapper.orderByAsc(SysRegion::getSort);
 
-        if (StringUtils.hasText(userRegionCode)) {
+        if (!allData && StringUtils.hasText(userRegionCode)) {
             // 确保 parentCode 在用户可见范围内（禁止跨镇/跨村越级拉数据）
             List<String> scopeCodes = new ArrayList<>();
             scopeCodes.add(userRegionCode.trim());

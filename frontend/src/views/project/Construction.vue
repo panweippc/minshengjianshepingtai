@@ -156,12 +156,22 @@
                   >{{ row.nodeType === 'detail' ? '巡检' : '编辑' }}</el-button>
                 </span>
               </el-tooltip>
-              <el-button
-                v-if="row.nodeType === 'project' && row.canAccept"
-                link
-                type="success"
-                @click.stop="openAcceptance(row)"
-              >完工</el-button>
+              <!-- 完工按钮常驻显示，全部明细完工前不可点击，悬停提示原因（disabled 按钮需 span 包裹才能触发 Tooltip） -->
+              <el-tooltip
+                v-if="row.nodeType === 'project'"
+                :disabled="row.canAccept"
+                content="全部明细完工后方可确认完工"
+                placement="top"
+              >
+                <span>
+                  <el-button
+                    link
+                    type="success"
+                    :disabled="!row.canAccept"
+                    @click.stop="openAcceptance(row)"
+                  >完工</el-button>
+                </span>
+              </el-tooltip>
             </div>
           </template>
         </el-table-column>

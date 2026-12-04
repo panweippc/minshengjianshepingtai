@@ -208,9 +208,19 @@ public class AuthServiceImpl implements AuthService {
 
     /** 校验验证码：一次性使用，校验后立即删除，防止暴力枚举与重放 */
     private void verifyCaptcha(String captchaId, String captchaCode) {
-        // 临时绕过验证码（调试用，下次重启恢复）
-        log.warn("[DEV] 验证码已临时绕过！请修复后恢复 verifyCaptcha 原逻辑");
-        return;
+        if (captchaId == null || captchaId.isBlank() || captchaCode == null || captchaCode.isBlank()) {
+            throw new BizException("请输入验证码");
+        }
+        String key = Constants.CAPTCHA_KEY_PREFIX + captchaId;
+        String expected = redisTemplate.opsForValue().get(key);
+        // 一次性使用：无论校验成功与否立即删除，杜绝重放
+        redisTemplate.delete(key);
+        if (expected == null) {
+            throw new BizException("验证码已过期，请重新获取");
+        }
+        if (!expected.equalsIgnoreCase(captchaCode.trim())) {
+            throw new BizException("验证码错误");
+        }
     }
 
     /** 生成随机验证码字符 */

@@ -1075,6 +1075,10 @@ public class ArchiveServiceImpl implements ArchiveService {
         if (loginUser == null || !isNotBlank(loginUser.getRegionCode())) {
             return;
         }
+        // 全部数据权限（系统管理员）：查看全部乡镇数据，不按所属乡镇过滤
+        if (loginUser.getDataScope() != null && loginUser.getDataScope() == Constants.DATA_SCOPE_ALL) {
+            return;
+        }
         String currentCode = loginUser.getRegionCode().trim();
         SysRegion town = null;
         for (int i = 0; i < 6; i++) {

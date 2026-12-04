@@ -33,8 +33,9 @@ public class BaseVillageServiceImpl implements BaseVillageService {
 
     @Override
     public List<RegionTreeVO> tree() {
+        // 区划树从区县层级开始查询，便于展示「全部乡镇」这类上级区县分组节点，其下级为各乡镇
         LambdaQueryWrapper<SysRegion> wrapper = new LambdaQueryWrapper<SysRegion>()
-                .ge(SysRegion::getLevel, Constants.REGION_MANAGE_MIN_LEVEL)
+                .ge(SysRegion::getLevel, Constants.REGION_TREE_MIN_LEVEL)
                 .orderByAsc(SysRegion::getLevel)
                 .orderByAsc(SysRegion::getSort)
                 .orderByAsc(SysRegion::getCode);
@@ -77,9 +78,10 @@ public class BaseVillageServiceImpl implements BaseVillageService {
 
     @Override
     public List<RegionTreeVO> treePage(String name, String secretary, String director, String nodeCode) {
-        // 全量查询管理范围内区划，后续在内存中筛选并组装为树（树形表格不分页，避免父子断裂）
+        // 全量查询区划（含区县级分组节点，便于按「全部乡镇」等上级节点过滤），
+        // 后续在内存中筛选并组装为树（树形表格不分页，避免父子断裂）
         LambdaQueryWrapper<SysRegion> wrapper = new LambdaQueryWrapper<SysRegion>()
-                .ge(SysRegion::getLevel, Constants.REGION_MANAGE_MIN_LEVEL)
+                .ge(SysRegion::getLevel, Constants.REGION_TREE_MIN_LEVEL)
                 .orderByAsc(SysRegion::getLevel)
                 .orderByAsc(SysRegion::getSort)
                 .orderByAsc(SysRegion::getCode);
@@ -98,12 +100,14 @@ public class BaseVillageServiceImpl implements BaseVillageService {
             filtered = all;
         }
 
+        // 区县级分组节点（如「全部乡镇」）不在村委会列表中展示，其下乡镇直接作为顶层，村组挂在乡镇下
         Map<String, RegionTreeVO> nodeMap = new LinkedHashMap<>();
-        filtered.forEach(r -> nodeMap.put(r.getCode(), toTreeNode(r)));
+        filtered.stream()
+                .filter(r -> r.getLevel() != null && r.getLevel() >= Constants.REGION_MANAGE_MIN_LEVEL)
+                .forEach(r -> nodeMap.put(r.getCode(), toTreeNode(r)));
         List<RegionTreeVO> roots = new ArrayList<>();
-        for (SysRegion region : filtered) {
-            RegionTreeVO node = nodeMap.get(region.getCode());
-            RegionTreeVO parent = nodeMap.get(region.getParentCode());
+        for (RegionTreeVO node : nodeMap.values()) {
+            RegionTreeVO parent = nodeMap.get(node.getParentCode());
             if (parent == null) {
                 roots.add(node);
             } else {
