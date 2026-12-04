@@ -1,6 +1,7 @@
 package com.msjs.project.config;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.msjs.project.common.crypto.SensitiveDataCipher;
 import com.msjs.project.entity.SysMenu;
 import com.msjs.project.entity.SysRoleMenu;
 import com.msjs.project.mapper.SysMenuMapper;
@@ -12,6 +13,9 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
+import java.util.List;
+import java.util.Map;
+
 /**
  * 一次性数据库迁移（幂等）
  * 变更内容：
@@ -19,6 +23,7 @@ import org.springframework.stereotype.Component;
  *   2. t_project_approval_detail 历史数据中农户 target_code 由身份证号修正为户号
  *   3. t_project_approval 新增 project_type 列 + 字典初始化（V15）
  *   4. 左侧菜单新增一级菜单「首页」（V15）
+ *   5. t_base_household 身份证号、联系电话加密存储（列扩容 + 存量明文加密）
  * 跑完可保留，再次启动会被幂等检查短路。
  */
 @Slf4j
@@ -32,6 +37,7 @@ public class SchemaMigrationRunner implements ApplicationRunner {
     private final JdbcTemplate jdbcTemplate;
     private final SysMenuMapper menuMapper;
     private final SysRoleMenuMapper roleMenuMapper;
+    private final SensitiveDataCipher sensitiveDataCipher;
 
     @Override
     public void run(ApplicationArguments args) {
@@ -51,6 +57,61 @@ public class SchemaMigrationRunner implements ApplicationRunner {
         dropSysFileSha256Unique();
         ensureMissingPermMenus();
         ensureMaterialRegion();
+        ensureHouseholdSensitiveEncryption();
+    }
+
+    /**
+     * 户基础信息敏感字段加密改造（身份证号、联系电话）：
+     * 1. 列长度由 VARCHAR(20) 扩容至 VARCHAR(255)，容纳 AES-256-GCM 密文；
+     * 2. 存量明文数据统一加密为 ENC:Base64(IV+密文)，幂等：已加密数据跳过。
+     */
+    private void ensureHouseholdSensitiveEncryption() {
+        if (!tableExists("t_base_household")) {
+            log.info("[Migration] t_base_household 不存在，跳过敏感字段加密迁移");
+            return;
+        }
+        widenSensitiveColumn("head_id_card", "户主身份证号（AES-256-GCM 密文）");
+        widenSensitiveColumn("contact_phone", "联系电话（AES-256-GCM 密文）");
+
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, head_id_card, contact_phone FROM t_base_household " +
+                        "WHERE (head_id_card IS NOT NULL AND head_id_card <> '' AND head_id_card NOT LIKE 'ENC:%') " +
+                        "   OR (contact_phone IS NOT NULL AND contact_phone <> '' AND contact_phone NOT LIKE 'ENC:%')");
+        int affected = 0;
+        for (Map<String, Object> row : rows) {
+            Object headIdCard = row.get("head_id_card");
+            Object contactPhone = row.get("contact_phone");
+            jdbcTemplate.update(
+                    "UPDATE t_base_household SET head_id_card = ?, contact_phone = ? WHERE id = ?",
+                    headIdCard == null ? null : sensitiveDataCipher.encrypt(String.valueOf(headIdCard)),
+                    contactPhone == null ? null : sensitiveDataCipher.encrypt(String.valueOf(contactPhone)),
+                    row.get("id"));
+            affected++;
+        }
+        if (affected > 0) {
+            log.info("[Migration] 已完成 {} 条户基础信息敏感字段加密", affected);
+        } else {
+            log.info("[Migration] 户基础信息敏感字段均已加密，无需处理");
+        }
+    }
+
+    /** 敏感字段列扩容：不足 VARCHAR(255) 时修改列定义（幂等） */
+    private void widenSensitiveColumn(String column, String comment) {
+        Long maxLength = jdbcTemplate.queryForObject(
+                "SELECT CHARACTER_MAXIMUM_LENGTH FROM INFORMATION_SCHEMA.COLUMNS " +
+                        "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_base_household' AND COLUMN_NAME = ?",
+                Long.class, column);
+        if (maxLength == null) {
+            log.warn("[Migration] t_base_household.{} 列不存在，跳过扩容", column);
+            return;
+        }
+        if (maxLength >= 255) {
+            log.info("[Migration] t_base_household.{} 长度已满足密文存储，跳过", column);
+            return;
+        }
+        jdbcTemplate.update(
+                "ALTER TABLE t_base_household MODIFY COLUMN " + column + " VARCHAR(255) NULL COMMENT '" + comment + "'");
+        log.info("[Migration] 已将 t_base_household.{} 扩容为 VARCHAR(255)", column);
     }
 
     /**

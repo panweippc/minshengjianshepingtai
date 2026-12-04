@@ -1,11 +1,13 @@
 package com.msjs.project.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
+import com.msjs.project.common.crypto.SensitiveStringTypeHandler;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
@@ -19,7 +21,7 @@ import java.time.LocalDateTime;
  * 业务编码 household_no 保存时自动生成，全局唯一，作废编码不回收复用
  */
 @Data
-@TableName("t_base_household")
+@TableName(value = "t_base_household", autoResultMap = true)
 @Schema(description = "户基础信息")
 public class Household implements Serializable {
 
@@ -41,10 +43,14 @@ public class Household implements Serializable {
     @Schema(description = "户主姓名")
     private String headName;
 
-    @Schema(description = "户主身份证号")
+    /** 个人敏感信息：AES-256-GCM 加密存储，查询返回时自动解密 */
+    @TableField(typeHandler = SensitiveStringTypeHandler.class)
+    @Schema(description = "户主身份证号（加密存储）")
     private String headIdCard;
 
-    @Schema(description = "联系电话")
+    /** 个人敏感信息：AES-256-GCM 加密存储，查询返回时自动解密 */
+    @TableField(typeHandler = SensitiveStringTypeHandler.class)
+    @Schema(description = "联系电话（加密存储）")
     private String contactPhone;
 
     @Schema(description = "家庭人口")

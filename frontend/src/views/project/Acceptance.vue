@@ -1755,20 +1755,33 @@ const buildProgressColor = (status?: string): string => {
 
 /**
  * 验收前置条件：
- *   1) 项目级验收状态必须为 APPLYING（已在施工管理中点击完工，发起验收）
- *   2) 三级明细看自身施工状态 COMPLETED；一级/二级还需全部明细完工（进度 100%）
- * 施工中、未开工、未发起验收均不可验收，返回禁用提示文案；可验收时返回空字符串
+ *   1) 三级明细：只看自身施工状态，已完工 COMPLETED 即可验收，不要求项目整体发起验收
+ *   2) 二级申报：三级明细全部验收完成后即可验收，不受施工管理完工影响
+ *   3) 一级项目：项目级验收状态必须为 APPLYING（已在施工管理中点击项目级完工发起验收），
+ *      且全部明细施工已完工（进度 100%）
+ * 不满足条件时返回禁用提示文案；可验收时返回空字符串
  */
 const acceptDisabledTip = (row: DisplayRow): string => {
-  // 门控1：必须先在施工管理中点击"完工"，将项目级 acceptStatus 置为 APPLYING
+  // 三级明细：自身施工已完工即可验收（项目可能还有其他明细在施工中）
+  if (row.nodeType === 'detail') {
+    if (row.buildStatus === 'COMPLETED') return ''
+    return row.buildStatus === 'IN_PROGRESS'
+      ? '该明细还在施工中，不能验收'
+      : '该明细还未开工，不能验收'
+  }
+  // 二级申报：下辖三级明细全部验收完成才可验收
+  if (row.nodeType === 'declare') {
+    const totalCount = row.totalCount ?? 0
+    const acceptedCount = row.acceptedCount ?? 0
+    if (totalCount > 0 && acceptedCount >= totalCount) return ''
+    return '此申报尚有明细未验收完成，不能验收'
+  }
+  // 一级项目：必须先在施工管理中点击"完工"，将项目级 acceptStatus 置为 APPLYING
   if (row.raw.projectAcceptStatus !== 'APPLYING') {
     return '请先在施工管理中点击完工，发起验收'
   }
-  // 门控2：施工状态检查（三级明细看自身；一级/二级还需全部明细完工）
-  const allCompleted = row.nodeType === 'detail'
-    ? row.buildStatus === 'COMPLETED'
-    : row.buildStatus === 'COMPLETED' && (row.buildPercent ?? 0) === 100
-  if (allCompleted) return ''
+  // 施工状态检查：一级项目需全部明细完工
+  if (row.buildStatus === 'COMPLETED' && (row.buildPercent ?? 0) === 100) return ''
   if (row.buildStatus === 'COMPLETED') return '此项目尚有明细未完工，不能验收'
   return row.buildStatus === 'IN_PROGRESS'
     ? '此项目还在施工中，不能验收'

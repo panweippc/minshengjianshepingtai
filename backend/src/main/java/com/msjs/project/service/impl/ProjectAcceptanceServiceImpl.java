@@ -164,16 +164,33 @@ public class ProjectAcceptanceServiceImpl implements ProjectAcceptanceService {
     }
 
     /**
-     * 判断单个申报下的全部明细是否施工已完工
+     * 判断单个申报下的三级明细是否全部验收完成
+     * 口径：每个明细取最新一条验收记录，验收状态均为 ACCEPTED 才算全部验收完成
      */
-    private boolean isDeclareConstructionCompleted(Long declareId) {
+    private boolean isDeclareAllDetailsAccepted(Long declareId) {
         List<ProjectApprovalDetail> details = detailMapper.selectList(
                 new LambdaQueryWrapper<ProjectApprovalDetail>()
                         .eq(ProjectApprovalDetail::getDeclareId, declareId));
         if (details.isEmpty()) {
             return false;
         }
-        return isConstructionCompleted(details.stream().map(ProjectApprovalDetail::getId).toList());
+        List<Long> detailIds = details.stream().map(ProjectApprovalDetail::getId).toList();
+        // 每个明细取最新一条验收记录（按时间倒序取第一条）
+        Map<Long, ProjectAcceptance> latestAcceptMap = acceptanceMapper.selectList(
+                        new LambdaQueryWrapper<ProjectAcceptance>()
+                                .in(ProjectAcceptance::getDetailId, detailIds)
+                                .eq(ProjectAcceptance::getNodeType, Constants.ACCEPTANCE_RECORD_DETAIL)
+                                .orderByDesc(ProjectAcceptance::getAcceptTime)
+                                .orderByDesc(ProjectAcceptance::getId))
+                .stream()
+                .collect(Collectors.toMap(ProjectAcceptance::getDetailId, a -> a, (a, b) -> a));
+        for (Long detailId : detailIds) {
+            ProjectAcceptance latest = latestAcceptMap.get(detailId);
+            if (latest == null || !Constants.ACCEPTANCE_STATUS_ACCEPTED.equals(latest.getAcceptStatus())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -451,7 +468,7 @@ public class ProjectAcceptanceServiceImpl implements ProjectAcceptanceService {
             projectNode.setPercent(calcPercent(approvalAcceptedCount, approvalTotalCount));
             fillBuildProgress(projectNode, approvalTotalCount, approvalCompletedCount, approvalStartedCount);
             projectNode.setArchived(archiveMap.containsKey(approval.getId()));
-            // 项目级验收状态透传，用于前端验收按钮门控（只有 APPLYING 才允许验收）
+            // 项目级验收状态透传，用于前端验收按钮门控（一级/二级只有 APPLYING 才允许验收）
             projectNode.setProjectAcceptStatus(approval.getAcceptStatus());
             projectNode.setApprovalAttachments(approvalAttachMap.getOrDefault(
                     approval.getId(), Collections.emptyList()));
@@ -479,10 +496,8 @@ public class ProjectAcceptanceServiceImpl implements ProjectAcceptanceService {
         if (!Constants.APPROVAL_STATUS_APPROVED.equals(approval.getStatus())) {
             throw new BizException("仅审核通过的立项可进行验收");
         }
-        // 业务约束：必须先在施工管理中点击"完工"发起验收（acceptStatus = APPLYING）
-        if (!Constants.APPROVAL_ACCEPT_APPLYING.equals(approval.getAcceptStatus())) {
-            throw new BizException("请先在施工管理中点击完工，发起验收");
-        }
+        // 业务约束：三级明细只看自身施工是否完工，不要求项目整体发起验收
+        // （一级/二级验收仍要求在施工管理点击完工，将 acceptStatus 置为 APPLYING）
 
         // 校验明细存在且属于该立项
         ProjectApprovalDetail detail = detailMapper.selectById(dto.getDetailId());
@@ -534,14 +549,14 @@ public class ProjectAcceptanceServiceImpl implements ProjectAcceptanceService {
         if (!Constants.APPROVAL_STATUS_APPROVED.equals(approval.getStatus())) {
             throw new BizException("仅审核通过的立项可进行验收");
         }
-        // 业务约束：必须先在施工管理中点击"完工"发起验收（acceptStatus = APPLYING）
-        if (!Constants.APPROVAL_ACCEPT_APPLYING.equals(approval.getAcceptStatus())) {
-            throw new BizException("请先在施工管理中点击完工，发起验收");
-        }
 
         ProjectAcceptance record = new ProjectAcceptance();
         record.setApprovalId(approval.getId());
         if (Constants.ACCEPTANCE_NODE_PROJECT.equals(dto.getNodeType())) {
+            // 业务约束：一级项目必须先在施工管理中点击"完工"发起验收（acceptStatus = APPLYING）
+            if (!Constants.APPROVAL_ACCEPT_APPLYING.equals(approval.getAcceptStatus())) {
+                throw new BizException("请先在施工管理中点击完工，发起验收");
+            }
             // 业务约束：一级项目下全部明细施工已完工才可验收
             if (!isAllConstructionCompleted(approval)) {
                 throw new BizException("此项目还在施工中或未开工，不能验收");
@@ -555,9 +570,9 @@ public class ProjectAcceptanceServiceImpl implements ProjectAcceptanceService {
             if (declare == null || !declare.getApprovalId().equals(approval.getId())) {
                 throw new BizException("申报内容不属于该立项项目");
             }
-            // 业务约束：二级申报下全部明细施工已完工才可验收
-            if (!isDeclareConstructionCompleted(declare.getId())) {
-                throw new BizException("此申报还在施工中或未开工，不能验收");
+            // 业务约束：二级申报下三级明细全部验收完成才可验收（不依赖施工管理的完工状态）
+            if (!isDeclareAllDetailsAccepted(declare.getId())) {
+                throw new BizException("此申报尚有明细未验收完成，不能验收");
             }
             record.setNodeType(Constants.ACCEPTANCE_RECORD_DECLARE);
             record.setDeclareId(declare.getId());

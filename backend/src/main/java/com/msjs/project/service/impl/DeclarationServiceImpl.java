@@ -10,6 +10,7 @@ import com.msjs.project.entity.SysDict;
 import com.msjs.project.common.LoginUser;
 import com.msjs.project.common.PageVO;
 import com.msjs.project.common.UserContext;
+import com.msjs.project.common.crypto.SensitiveMaskUtils;
 import com.msjs.project.dto.DeclarationAuditDTO;
 import com.msjs.project.dto.DeclarationDetailAuditDTO;
 import com.msjs.project.dto.DeclarationDetailEditDTO;
@@ -1081,7 +1082,8 @@ public class DeclarationServiceImpl implements DeclarationService {
             item.put("id", String.valueOf(h.getId()));
             item.put("householdNo", h.getHouseholdNo());
             item.put("headName", h.getHeadName());
-            item.put("contactPhone", h.getContactPhone());
+            // 个人敏感信息：选择列表仅返回脱敏手机号
+            item.put("contactPhone", SensitiveMaskUtils.maskPhone(h.getContactPhone()));
             item.put("householdType", h.getHouseholdType());
             item.put("householdTypeName", dictLabelOf("hu_lei_xing", h.getHouseholdType()));
             return item;

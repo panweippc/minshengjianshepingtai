@@ -8,6 +8,8 @@ import com.msjs.project.common.LoginUser;
 import com.msjs.project.common.PageVO;
 import com.msjs.project.common.DataScopeUtils;
 import com.msjs.project.common.UserContext;
+import com.msjs.project.common.crypto.SensitiveDataCipher;
+import com.msjs.project.common.crypto.SensitiveMaskUtils;
 import com.msjs.project.dto.HouseholdSaveDTO;
 import com.msjs.project.entity.Household;
 import com.msjs.project.entity.HouseholdAttachment;
@@ -62,12 +64,21 @@ public class HouseholdServiceImpl implements HouseholdService {
                 })
                 .like(isNotBlank(headName), Household::getHeadName, headName)
                 // 注意：.eq(condition, col, val) 的 val 在 condition 判断之前就会被求值，
-                // 这里不能直接写 headIdCard.trim()，否则 headIdCard 为 null 时会 NPE
-                .eq(isNotBlank(headIdCard), Household::getHeadIdCard, headIdCard == null ? null : headIdCard.trim())
+                // 这里不能直接写 headIdCard.trim()，否则 headIdCard 为 null 时会 NPE；
+                // 身份证号为加密存储（确定性加密），精确查询前需先加密为同一密文
+                .eq(isNotBlank(headIdCard), Household::getHeadIdCard,
+                        isNotBlank(headIdCard) ? SensitiveDataCipher.getInstance().encrypt(headIdCard.trim()) : null)
                 .orderByDesc(Household::getCreateTime);
         // 数据权限：村级等非全部范围用户仅能查看本人区划范围内的农户
         DataScopeUtils.applyRegionScope(wrapper, Household::getRegionCode);
-        return PageVO.of(householdMapper.selectPage(page, wrapper));
+        PageVO<Household> result = PageVO.of(householdMapper.selectPage(page, wrapper));
+        // 列表脱敏：身份证号、联系电话为个人敏感信息，列表仅展示部分字符；
+        // 完整明文统一由详情接口返回（前端查看/编辑均重新请求详情）
+        result.getRecords().forEach(h -> {
+            h.setHeadIdCard(SensitiveMaskUtils.maskIdCard(h.getHeadIdCard()));
+            h.setContactPhone(SensitiveMaskUtils.maskPhone(h.getContactPhone()));
+        });
+        return result;
     }
 
     @Override
