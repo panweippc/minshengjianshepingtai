@@ -83,6 +83,9 @@
           v-loading="loading"
           :data="tableData"
           row-key="code"
+          :tree-props="{ children: 'children' }"
+          default-expand-all
+          :indent="24"
           border
           stripe
         >
@@ -139,7 +142,7 @@
           <el-pagination
             :current-page="query.pageNum"
             :page-size="query.pageSize"
-            :total="total"
+            :total="pageTotal"
             :page-sizes="[10, 20, 50, 100]"
             layout="total, sizes, prev, pager, next, jumper"
             background
@@ -250,7 +253,7 @@ import { useUserStore } from '@/stores/user'
 import { getDictByType } from '@/api/dict'
 import {
   getVillageTree,
-  getVillagePage,
+  getVillageTreePage,
   getVillageDetail,
   createVillage,
   updateVillage,
@@ -330,7 +333,11 @@ const query = reactive<VillageQuery>({
   pageSize: 10
 })
 const total = ref(0)
-const tableData = ref<VillageVO[]>([])
+/** 树形列表全量数据（分页按顶层区划切分，保证父子节点不拆分） */
+const allTreeData = ref<VillageTreeVO[]>([])
+/** 分页总数为顶层区划数量，左侧底部总数仍为全部记录数 */
+const pageTotal = ref(0)
+const tableData = ref<VillageTreeVO[]>([])
 const loading = ref(false)
 
 const dialogVisible = ref(false)
@@ -395,19 +402,33 @@ const loadTree = async () => {
   treeData.value = res.data || []
 }
 
+/** 递归统计树形列表节点数（用于左侧树底部的记录总数） */
+const countTreeNodes = (nodes: VillageTreeVO[]): number =>
+  nodes.reduce((sum, node) => sum + 1 + countTreeNodes(node.children || []), 0)
+
+/** 按顶层区划分页：每页展示若干乡镇及其全部下级，避免父子节点被拆散 */
+const applyPaging = () => {
+  const start = (query.pageNum - 1) * query.pageSize
+  tableData.value = allTreeData.value.slice(start, start + query.pageSize)
+}
+
 const loadData = async () => {
   loading.value = true
   try {
-    const res = await getVillagePage({
-      pageNum: query.pageNum,
-      pageSize: query.pageSize,
+    // 树形表格一次性加载全部层级数据，分页仅在前端按顶层区划切分
+    const res = await getVillageTreePage({
       name: query.name,
       secretary: query.secretary,
       director: query.director,
       nodeCode: query.nodeCode
     })
-    tableData.value = res.data?.records || []
-    total.value = res.data?.total || 0
+    allTreeData.value = res.data || []
+    total.value = countTreeNodes(allTreeData.value)
+    pageTotal.value = allTreeData.value.length
+    // 删除等操作后当前页可能超出总页数，回退到最后一页
+    const maxPage = Math.max(Math.ceil(pageTotal.value / query.pageSize), 1)
+    if (query.pageNum > maxPage) query.pageNum = maxPage
+    applyPaging()
   } finally {
     loading.value = false
   }
@@ -421,14 +442,14 @@ const handleQuery = () => {
 /** 切换页码 */
 const handlePageChange = (pageNum: number) => {
   query.pageNum = pageNum
-  loadData()
+  applyPaging()
 }
 
 /** 切换每页条数 */
 const handleSizeChange = (pageSize: number) => {
   query.pageSize = pageSize
   query.pageNum = 1
-  loadData()
+  applyPaging()
 }
 
 const resetQuery = () => {
@@ -467,7 +488,7 @@ const resetForm = () => {
 }
 
 /** 新增；传入父级时自动匹配下一级区划类型 */
-const openAdd = (parent?: VillageVO) => {
+const openAdd = (parent?: VillageTreeVO) => {
   dialogMode.value = 'add'
   resetForm()
   if (parent) {
@@ -478,7 +499,7 @@ const openAdd = (parent?: VillageVO) => {
   dialogVisible.value = true
 }
 
-const openEdit = (row: VillageVO) => {
+const openEdit = (row: VillageTreeVO) => {
   dialogMode.value = 'edit'
   Object.assign(form, {
     code: row.code,
@@ -496,7 +517,7 @@ const openEdit = (row: VillageVO) => {
   dialogVisible.value = true
 }
 
-const openDetail = async (row: VillageVO) => {
+const openDetail = async (row: VillageTreeVO) => {
   const res = await getVillageDetail(row.code)
   detail.value = res.data
   dialogMode.value = 'detail'
@@ -546,7 +567,7 @@ const handleSubmit = async () => {
   }
 }
 
-const handleDelete = (row: VillageVO) => {
+const handleDelete = (row: VillageTreeVO) => {
   ElMessageBox.confirm(`确认删除区划「${row.name}」？`, '提示', { type: 'warning' }).then(
     async () => {
       await deleteVillage(row.code)

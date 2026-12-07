@@ -54,6 +54,10 @@ minio:
 file:
   upload-dir: ./uploads
 
+# 数据库备份根目录：备份保存路径必须位于该目录下，可用环境变量 MSJS_BACKUP_ROOT 覆盖
+backup:
+  root: ${MSJS_BACKUP_ROOT:./backup}
+
 # Knife4j 接口文档
 springdoc:
   swagger-ui:

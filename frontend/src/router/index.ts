@@ -104,6 +104,12 @@ export const dynamicRoutes: RouteRecordRaw[] = [
         meta: { title: '操作日志', icon: 'Document' }
       },
       {
+        path: 'system/backup',
+        name: 'SystemBackup',
+        component: () => import('@/views/system/Backup.vue'),
+        meta: { title: '备份与恢复', icon: 'Download' }
+      },
+      {
         path: 'material/item',
         name: 'MaterialItem',
         component: () => import('@/views/material/Item.vue'),

@@ -182,6 +182,21 @@ public final class Constants {
     /** 立项资金台账状态：已办结（资金台账锁定，不可新增拨付/调整，历史记录仅可查看） */
     public static final String APPROVAL_FUND_FINISHED = "FINISHED";
 
+    /** 备份类型：手动备份 */
+    public static final String BACKUP_TYPE_MANUAL = "MANUAL";
+    /** 备份类型：自动备份（备份计划触发） */
+    public static final String BACKUP_TYPE_AUTO = "AUTO";
+    /** 备份文件名前缀 */
+    public static final String BACKUP_FILE_PREFIX = "msjs_backup_";
+    /** 备份文件后缀（文件内容为 UTF-8 编码的 SQL 脚本） */
+    public static final String BACKUP_FILE_SUFFIX = ".bak";
+    /** 备份备注最大长度 */
+    public static final int BACKUP_REMARK_MAX_LENGTH = 200;
+    /** 备份计划停止标记：执行中 */
+    public static final int BACKUP_PLAN_RUNNING = 0;
+    /** 备份计划停止标记：已停止 */
+    public static final int BACKUP_PLAN_STOPPED = 1;
+
     /** 登录验证码 Redis 键前缀 */
     public static final String CAPTCHA_KEY_PREFIX = "msjs:captcha:";
     /** 登录验证码有效期（分钟） */

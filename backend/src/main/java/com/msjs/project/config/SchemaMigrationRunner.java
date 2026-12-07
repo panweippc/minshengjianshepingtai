@@ -58,6 +58,100 @@ public class SchemaMigrationRunner implements ApplicationRunner {
         ensureMissingPermMenus();
         ensureMaterialRegion();
         ensureHouseholdSensitiveEncryption();
+        ensureBackupModule();
+    }
+
+    /**
+     * 备份与恢复模块初始化（幂等）：
+     * 1. 创建备份记录表、备份计划表；
+     * 2. 在「系统管理」下新增菜单「备份与恢复」及按钮权限。
+     * 超级管理员菜单为全量查询，插入后即可见；其他角色需手动授权。
+     */
+    private void ensureBackupModule() {
+        jdbcTemplate.execute("CREATE TABLE IF NOT EXISTS t_sys_backup_record (" +
+                "id BIGINT NOT NULL COMMENT '主键（雪花ID）'," +
+                "file_name VARCHAR(255) NOT NULL COMMENT '备份文件名'," +
+                "backup_type VARCHAR(16) NOT NULL COMMENT '备份类型：MANUAL手动 AUTO自动'," +
+                "backup_path VARCHAR(500) NOT NULL COMMENT '备份文件绝对路径（服务器路径）'," +
+                "file_size BIGINT NOT NULL DEFAULT 0 COMMENT '文件大小（字节）'," +
+                "remark VARCHAR(200) DEFAULT NULL COMMENT '备份备注'," +
+                "backup_time DATETIME NOT NULL COMMENT '备份时间'," +
+                "create_by VARCHAR(64) DEFAULT NULL COMMENT '操作人账号'," +
+                "create_time DATETIME DEFAULT NULL COMMENT '创建时间'," +
+                "deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0否 1是'," +
+                "PRIMARY KEY (id)," +
+                "KEY idx_backup_time (backup_time)" +
+                ") ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '系统数据备份记录'");
+        jdbcTemplate.execute("CREATE TABLE IF NOT EXISTS t_sys_backup_plan (" +
+                "id BIGINT NOT NULL COMMENT '主键（雪花ID）'," +
+                "start_date DATE NOT NULL COMMENT '计划开始日期'," +
+                "frequency_days INT NOT NULL DEFAULT 1 COMMENT '执行频率（天）'," +
+                "backup_time VARCHAR(5) NOT NULL COMMENT '备份时间（HH:mm）'," +
+                "backup_path VARCHAR(500) NOT NULL COMMENT '备份保存路径（服务器路径）'," +
+                "stopped TINYINT NOT NULL DEFAULT 0 COMMENT '是否停止执行：0否 1是'," +
+                "last_execute_time DATETIME DEFAULT NULL COMMENT '最近一次自动执行时间'," +
+                "create_time DATETIME DEFAULT NULL COMMENT '创建时间'," +
+                "update_time DATETIME DEFAULT NULL COMMENT '更新时间'," +
+                "deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除：0否 1是'," +
+                "PRIMARY KEY (id)" +
+                ") ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '系统备份计划'");
+
+        if (!tableExists("t_sys_menu")) {
+            log.info("[Migration] t_sys_menu 不存在，跳过备份菜单初始化");
+            return;
+        }
+        Long parentId = firstLong("SELECT id FROM t_sys_menu WHERE path = '/system' " +
+                "AND menu_type = 'M' AND deleted = 0 LIMIT 1");
+        if (parentId == null) {
+            log.warn("[Migration] 未找到「系统管理」目录，跳过备份菜单初始化");
+            return;
+        }
+
+        Long menuId = firstLong("SELECT id FROM t_sys_menu WHERE perm = 'system:backup:list' LIMIT 1");
+        if (menuId == null) {
+            menuId = nextMenuId();
+            Integer maxSort = jdbcTemplate.queryForObject(
+                    "SELECT COALESCE(MAX(sort), 0) FROM t_sys_menu WHERE parent_id = ? AND deleted = 0",
+                    Integer.class, parentId);
+            jdbcTemplate.update(
+                    "INSERT INTO t_sys_menu (id, parent_id, menu_name, menu_type, path, perm, icon, sort, status) " +
+                            "VALUES (?, ?, ?, 'C', ?, ?, ?, ?, 1)",
+                    menuId, parentId, "备份与恢复", "/system/backup", "system:backup:list", "Download",
+                    (maxSort == null ? 0 : maxSort) + 1);
+            log.info("[Migration] 已新增菜单「备份与恢复」");
+        }
+
+        String[][] buttons = {
+                {"system:backup:add", "备份"},
+                {"system:backup:plan", "备份计划"},
+                {"system:backup:restore", "恢复备份"},
+                {"system:backup:download", "下载备份"},
+                {"system:backup:delete", "删除备份"}
+        };
+        int sort = 0;
+        for (String[] button : buttons) {
+            sort++;
+            Long exists = firstLong("SELECT id FROM t_sys_menu WHERE perm = ? LIMIT 1", button[0]);
+            if (exists != null) {
+                continue;
+            }
+            jdbcTemplate.update(
+                    "INSERT INTO t_sys_menu (id, parent_id, menu_name, menu_type, path, perm, icon, sort, status) " +
+                            "VALUES (?, ?, ?, 'F', NULL, ?, NULL, ?, 1)",
+                    nextMenuId(), menuId, button[1], button[0], sort);
+            log.info("[Migration] 已新增备份按钮权限：{}", button[0]);
+        }
+    }
+
+    /** 查询单个 Long 值，无结果返回 null */
+    private Long firstLong(String sql, Object... args) {
+        List<Long> list = jdbcTemplate.queryForList(sql, Long.class, args);
+        return list.isEmpty() ? null : list.get(0);
+    }
+
+    /** 生成不重复的菜单ID（雪花ID段，避免与固定种子ID冲突） */
+    private long nextMenuId() {
+        return System.currentTimeMillis() * 10000 + (long) (Math.random() * 10000);
     }
 
     /**

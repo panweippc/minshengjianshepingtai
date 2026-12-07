@@ -758,3 +758,66 @@ export interface MaterialReportDetailVO {
   handoverItems?: MaterialHandoverItemVO[]
   damageItems?: MaterialDamageItemVO[]
 }
+
+// ==================== 系统备份与恢复 ====================
+
+/** 备份类型：手动备份 / 自动备份 */
+export type BackupType = 'MANUAL' | 'AUTO'
+
+/** 备份记录 */
+export interface BackupRecordVO {
+  id: string
+  fileName: string
+  backupType: BackupType
+  fileSize: number
+  remark?: string
+  backupTime: string
+  createBy?: string
+  createTime?: string
+}
+
+/** 手动备份入参 */
+export interface BackupCreateDTO {
+  /** 备份保存路径（服务器路径） */
+  path: string
+  /** 备份备注，最多200字 */
+  remark?: string
+}
+
+/** 备份计划 */
+export interface BackupPlanVO {
+  id?: string
+  startDate: string
+  frequencyDays: number
+  /** HH:mm */
+  backupTime: string
+  backupPath: string
+  /** 0执行中 1已停止 */
+  stopped: number
+  lastExecuteTime?: string
+}
+
+/** 备份计划保存入参 */
+export interface BackupPlanSaveDTO {
+  startDate: string
+  frequencyDays: number
+  backupTime: string
+  backupPath: string
+  stopped: number
+}
+
+/** 备份目录子项 */
+export interface BackupDirItem {
+  name: string
+  path: string
+}
+
+/** 备份目录浏览结果 */
+export interface BackupBrowseVO {
+  currentPath: string
+  parentPath?: string
+  defaultPath: string
+  dirs: BackupDirItem[]
+  /** 服务器磁盘根目录，用于切换磁盘 */
+  roots?: string[]
+}
