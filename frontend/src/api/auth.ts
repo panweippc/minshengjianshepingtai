@@ -1,5 +1,14 @@
 import { get, post, put } from './request'
-import type { CaptchaVO, ChangePasswordDTO, LoginDTO, LoginVO, ProfileUpdateDTO, UserInfoVO } from '@/types/system'
+import type {
+  CaptchaVO,
+  ChangePasswordDTO,
+  LoginDTO,
+  LoginVO,
+  ProfileUpdateDTO,
+  TotpDTO,
+  TotpSetupVO,
+  UserInfoVO
+} from '@/types/system'
 import type { Result } from '@/types/common'
 
 /** 获取登录验证码 */
@@ -30,4 +39,19 @@ export function updateProfile(data: ProfileUpdateDTO) {
 /** 修改登录密码 */
 export function changePassword(data: ChangePasswordDTO) {
   return put<Result<void>>('/api/auth/password', data)
+}
+
+/** 生成动态口令绑定密钥 */
+export function setupTotp() {
+  return get<Result<TotpSetupVO>>('/api/auth/totp/setup')
+}
+
+/** 启用动态口令 */
+export function enableTotp(data: TotpDTO) {
+  return post<Result<void>>('/api/auth/totp/enable', data)
+}
+
+/** 关闭动态口令 */
+export function disableTotp(data: TotpDTO) {
+  return post<Result<void>>('/api/auth/totp/disable', data)
 }

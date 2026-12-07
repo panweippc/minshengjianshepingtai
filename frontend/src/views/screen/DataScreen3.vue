@@ -1048,8 +1048,11 @@ onBeforeUnmount(() => {
   display: grid; grid-template-columns: 1fr auto 1fr;
   align-items: flex-start; height: 96px;
   padding: 0 36px; flex-shrink: 0;
-  /* 科技感标题栏底图：用户提供大图裁的顶部折角光带 */
-  background: url('@/assets/screen3-header-bg.png') center top / 100% 100% no-repeat;
+  /* 标题栏底部光带（纯 CSS 渐变，避免依赖未入库的位图资源） */
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(0, 210, 255, 0.28) 0%, rgba(0, 120, 220, 0.08) 45%, transparent 70%),
+    linear-gradient(180deg, rgba(4, 32, 64, 0.9) 0%, rgba(2, 14, 30, 0.55) 100%);
+  border-bottom: 1px solid rgba(0, 220, 255, 0.35);
 }
 .header-side { display: flex; align-items: center; gap: 10px; min-width: 0; margin-top: 8px; }
 .header-left { justify-content: flex-start; }

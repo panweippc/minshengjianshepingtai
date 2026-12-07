@@ -6,9 +6,11 @@ import com.msjs.project.common.annotation.OperLog;
 import com.msjs.project.dto.ChangePasswordDTO;
 import com.msjs.project.dto.LoginDTO;
 import com.msjs.project.dto.ProfileUpdateDTO;
+import com.msjs.project.dto.TotpDTO;
 import com.msjs.project.service.AuthService;
 import com.msjs.project.vo.CaptchaVO;
 import com.msjs.project.vo.LoginVO;
+import com.msjs.project.vo.TotpSetupVO;
 import com.msjs.project.vo.UserInfoVO;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -73,6 +75,28 @@ public class AuthController {
     @PutMapping("/password")
     public Result<Void> changePassword(@Valid @RequestBody ChangePasswordDTO dto) {
         authService.changePassword(dto);
+        return Result.ok();
+    }
+
+    @Operation(summary = "生成动态口令绑定密钥")
+    @GetMapping("/totp/setup")
+    public Result<TotpSetupVO> setupTotp() {
+        return Result.ok(authService.setupTotp());
+    }
+
+    @Operation(summary = "启用动态口令双因素")
+    @OperLog(module = "个人中心", operation = "启用动态口令")
+    @PostMapping("/totp/enable")
+    public Result<Void> enableTotp(@RequestBody TotpDTO dto) {
+        authService.enableTotp(dto.getCode());
+        return Result.ok();
+    }
+
+    @Operation(summary = "关闭动态口令双因素")
+    @OperLog(module = "个人中心", operation = "关闭动态口令")
+    @PostMapping("/totp/disable")
+    public Result<Void> disableTotp(@RequestBody TotpDTO dto) {
+        authService.disableTotp(dto.getPassword(), dto.getCode());
         return Result.ok();
     }
 

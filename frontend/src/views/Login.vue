@@ -39,6 +39,16 @@
               />
             </el-form-item>
 
+            <el-form-item v-if="needTotp" prop="totpCode">
+              <el-input
+                v-model="form.totpCode"
+                class="line-input"
+                placeholder="请输入认证器中的 6 位动态口令"
+                maxlength="6"
+                autocomplete="one-time-code"
+              />
+            </el-form-item>
+
             <el-form-item prop="captchaCode">
               <div class="captcha-row">
                 <el-input
@@ -91,8 +101,12 @@ const captchaLoading = ref(false)
 const form = reactive({
   username: '',
   password: '',
-  captchaCode: ''
+  captchaCode: '',
+  totpCode: ''
 })
+
+/** 是否需要输入动态口令（后端返回业务码 428 时展示） */
+const needTotp = ref(false)
 
 /** 验证码：图片 Base64 + 标识，点击图片刷新 */
 const captcha = reactive<CaptchaVO>({
@@ -140,13 +154,24 @@ const handleLogin = async () => {
       username,
       password: form.password,
       captchaId: captcha.captchaId,
-      captchaCode: form.captchaCode.trim()
+      captchaCode: form.captchaCode.trim(),
+      totpCode: needTotp.value ? form.totpCode.trim() : undefined
     })
     ElMessage.success('登录成功')
     // 有 redirect 参数时回到原目标页，否则进入首页
     const redirect = route.query.redirect
-    router.replace(typeof redirect === 'string' && redirect.startsWith('/') ? redirect : '/')
-  } catch {
+    const target = typeof redirect === 'string' && redirect.startsWith('/') ? redirect : '/'
+    // 首次登录/密码过期：强制跳转修改密码页
+    router.replace(store.pwdChangeRequired ? '/change-password' : target)
+  } catch (err) {
+    const code = (err as { code?: number })?.code
+    if (code === 428) {
+      // 需要动态口令：展示 TOTP 输入框；验证码仍在有效期内，重新获取更稳妥
+      needTotp.value = true
+      ElMessage.warning('请输入动态口令')
+      refreshCaptcha()
+      return
+    }
     // 统一拦截器已提示错误信息；验证码已一次性失效，重新获取
     refreshCaptcha()
   } finally {

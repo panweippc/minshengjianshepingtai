@@ -1,12 +1,14 @@
 package com.msjs.project.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
+import com.msjs.project.common.crypto.SensitiveStringTypeHandler;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
@@ -41,11 +43,29 @@ public class SysUser implements Serializable {
     @Schema(description = "所属行政区划代码")
     private String regionCode;
 
-    @Schema(description = "手机号")
+    @Schema(description = "手机号（AES-256-GCM 加密存储，返回前需脱敏）")
+    @TableField(typeHandler = SensitiveStringTypeHandler.class)
     private String phone;
 
     @Schema(description = "状态：1启用 0停用")
     private Integer status;
+
+    /** 密码最近修改时间（用于 90 天有效期校验） */
+    @Schema(description = "密码最近修改时间")
+    private LocalDateTime pwdUpdatedAt;
+
+    /** 是否强制下次登录修改密码：1是 0否 */
+    @Schema(description = "是否强制修改密码：1是 0否")
+    private Integer pwdChangeRequired;
+
+    /** TOTP 动态口令密钥（敏感信息，永不返回前端） */
+    @JsonIgnore
+    @Schema(description = "TOTP 密钥（Base32）")
+    private String totpSecret;
+
+    /** 是否启用 TOTP 动态口令：1启用 0未启用 */
+    @Schema(description = "是否启用动态口令：1是 0否")
+    private Integer totpEnabled;
 
     @Schema(description = "备注")
     private String remark;

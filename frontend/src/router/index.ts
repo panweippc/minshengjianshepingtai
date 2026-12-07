@@ -9,6 +9,13 @@ const staticRoutes: RouteRecordRaw[] = [
     name: 'Login',
     component: () => import('@/views/Login.vue'),
     meta: { title: '登录' }
+  },
+  {
+    // 强制修改密码：登录后可访问，不挂载在管理后台布局内
+    path: '/change-password',
+    name: 'ChangePassword',
+    component: () => import('@/views/ChangePassword.vue'),
+    meta: { title: '修改密码' }
   }
 ]
 
@@ -257,8 +264,19 @@ router.beforeEach(async (to, _from, next) => {
       store.menus = []
       store.perms = []
       localStorage.removeItem('token')
+      localStorage.removeItem('pwdChangeRequired')
       next('/login')
     }
+    return
+  }
+
+  // 强制修改密码：首次登录/密码过期/被重置时，必须完成改密后才能进入系统
+  if (store.pwdChangeRequired && to.path !== '/change-password') {
+    next('/change-password')
+    return
+  }
+  if (!store.pwdChangeRequired && to.path === '/change-password') {
+    next('/')
     return
   }
 

@@ -6,6 +6,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.msjs.project.common.BizException;
 import com.msjs.project.common.Constants;
 import com.msjs.project.common.LoginUser;
+import com.msjs.project.common.PasswordPolicyUtils;
+import com.msjs.project.common.TotpUtils;
 import com.msjs.project.common.UserContext;
 import com.msjs.project.dto.ChangePasswordDTO;
 import com.msjs.project.dto.LoginDTO;
@@ -21,6 +23,7 @@ import com.msjs.project.mapper.SysUserMapper;
 import com.msjs.project.service.AuthService;
 import com.msjs.project.vo.CaptchaVO;
 import com.msjs.project.vo.LoginVO;
+import com.msjs.project.vo.TotpSetupVO;
 import com.msjs.project.vo.UserInfoVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -37,6 +40,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.security.SecureRandom;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
@@ -50,7 +54,13 @@ import java.util.stream.Collectors;
 
 /**
  * 登录鉴权服务实现
- * 令牌存储于 Redis，30分钟滑动过期；权限与角色随令牌缓存
+ *
+ * 安全约束（等保三级）：
+ * 1. 口令 + 图形验证码 + 可选 TOTP 动态口令组合鉴别；
+ * 2. 登录失败 5 次锁定 15 分钟；验证码一次性使用；
+ * 3. 会话 30 分钟滑动过期 + 8 小时绝对超时；
+ * 4. 改密/重置/停用后强制该用户全部会话下线；
+ * 5. 密码复杂度、90 天有效期、最近 5 次历史密码不可复用。
  */
 @Slf4j
 @Service
@@ -63,11 +73,14 @@ public class AuthServiceImpl implements AuthService {
     private static final long TOKEN_EXPIRE_MINUTES = 30;
     /** 验证码随机源（线程安全） */
     private static final SecureRandom CAPTCHA_RANDOM = new SecureRandom();
+    /** 动态口令位数 */
+    private static final int TOTP_CODE_LENGTH = 6;
 
     private final SysUserMapper userMapper;
     private final SysRoleMapper roleMapper;
     private final SysMenuMapper menuMapper;
     private final SysRegionMapper regionMapper;
+    private final PasswordHistoryManager passwordHistoryManager;
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder();
@@ -87,32 +100,78 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public LoginVO login(LoginDTO dto, String ip) {
-        verifyCaptcha(dto.getCaptchaId(), dto.getCaptchaCode());
+        String username = dto.getUsername() == null ? "" : dto.getUsername().trim();
+        checkLoginLock(username);
+
         SysUser user = userMapper.selectOne(new LambdaQueryWrapper<SysUser>()
-                .eq(SysUser::getUsername, dto.getUsername()));
+                .eq(SysUser::getUsername, username));
         if (user == null || !passwordEncoder.matches(dto.getPassword(), user.getPassword())) {
+            recordLoginFail(username);
             throw new BizException("账号或密码错误");
         }
         if (user.getStatus() == null || user.getStatus() != 1) {
             throw new BizException("账号已被停用，请联系管理员");
         }
 
+        // TOTP 双因素：启用后必须校验动态口令，校验通过才消耗图形验证码
+        if (user.getTotpEnabled() != null && user.getTotpEnabled() == 1) {
+            String totpCode = dto.getTotpCode() == null ? "" : dto.getTotpCode().trim();
+            if (totpCode.isBlank()) {
+                throw new BizException(Constants.CODE_TOTP_REQUIRED, "请输入动态口令");
+            }
+            if (!TotpUtils.verify(user.getTotpSecret(), totpCode)) {
+                recordLoginFail(username);
+                throw new BizException("动态口令错误");
+            }
+        }
+
+        verifyCaptcha(dto.getCaptchaId(), dto.getCaptchaCode());
+        clearLoginFail(username);
+
+        // 密码有效期校验：超过 90 天强制修改（不阻断登录，由前端强制跳转改密页）
+        boolean pwdExpired = user.getPwdUpdatedAt() == null
+                || user.getPwdUpdatedAt().plusDays(Constants.PASSWORD_MAX_AGE_DAYS).isBefore(LocalDateTime.now());
+        boolean pwdChangeRequired = (user.getPwdChangeRequired() != null && user.getPwdChangeRequired() == 1)
+                || pwdExpired;
+        if (pwdExpired && (user.getPwdChangeRequired() == null || user.getPwdChangeRequired() != 1)) {
+            userMapper.update(null, new LambdaUpdateWrapper<SysUser>()
+                    .eq(SysUser::getId, user.getId())
+                    .set(SysUser::getPwdChangeRequired, 1));
+        }
+
         LoginUser loginUser = buildLoginUser(user);
+        loginUser.setLoginTime(System.currentTimeMillis());
+        loginUser.setPwdChangeRequired(pwdChangeRequired);
         String token = UUID.randomUUID().toString().replace("-", "");
         cacheToken(token, loginUser);
+        bindUserToken(user.getId(), token);
         log.info("用户登录成功：{}，IP：{}", user.getUsername(), ip);
 
         LoginVO vo = new LoginVO();
         vo.setToken(token);
         vo.setRealName(user.getRealName());
+        vo.setPwdChangeRequired(pwdChangeRequired);
         return vo;
     }
 
     @Override
     public void logout(String token) {
-        if (token != null && !token.isBlank()) {
-            redisTemplate.delete(TOKEN_KEY_PREFIX + token);
+        if (token == null || token.isBlank()) {
+            return;
         }
+        String key = TOKEN_KEY_PREFIX + token;
+        try {
+            String json = redisTemplate.opsForValue().get(key);
+            if (json != null) {
+                LoginUser user = objectMapper.readValue(json, LoginUser.class);
+                if (user.getUserId() != null) {
+                    redisTemplate.opsForSet().remove(Constants.USER_TOKEN_KEY_PREFIX + user.getUserId(), token);
+                }
+            }
+        } catch (Exception e) {
+            log.warn("退出登录时解析令牌失败", e);
+        }
+        redisTemplate.delete(key);
     }
 
     @Override
@@ -127,6 +186,16 @@ public class AuthServiceImpl implements AuthService {
         }
         try {
             LoginUser user = objectMapper.readValue(json, LoginUser.class);
+            // 绝对超时：超过 8 小时无论是否活跃都强制重新登录
+            long loginTime = user.getLoginTime() == null ? 0L : user.getLoginTime();
+            if (loginTime <= 0L
+                    || System.currentTimeMillis() - loginTime > TimeUnit.HOURS.toMillis(Constants.SESSION_ABSOLUTE_HOURS)) {
+                redisTemplate.delete(key);
+                if (user.getUserId() != null) {
+                    redisTemplate.opsForSet().remove(Constants.USER_TOKEN_KEY_PREFIX + user.getUserId(), token);
+                }
+                return null;
+            }
             // 滑动续期
             redisTemplate.expire(key, TOKEN_EXPIRE_MINUTES, TimeUnit.MINUTES);
             return user;
@@ -155,6 +224,8 @@ public class AuthServiceImpl implements AuthService {
             vo.setPhone(current.getPhone());
             vo.setStatus(current.getStatus());
             vo.setCreateTime(current.getCreateTime());
+            vo.setPwdChangeRequired(current.getPwdChangeRequired() != null && current.getPwdChangeRequired() == 1);
+            vo.setTotpEnabled(current.getTotpEnabled() != null && current.getTotpEnabled() == 1);
         }
 
         if (user.getRegionCode() != null) {
@@ -202,8 +273,120 @@ public class AuthServiceImpl implements AuthService {
         if (dto.getOldPassword().equals(dto.getNewPassword())) {
             throw new BizException("新密码不能与原密码相同");
         }
-        exist.setPassword(passwordEncoder.encode(dto.getNewPassword()));
-        userMapper.updateById(exist);
+        PasswordPolicyUtils.validate(dto.getNewPassword());
+        passwordHistoryManager.check(exist.getId(), dto.getNewPassword());
+
+        String newHash = passwordEncoder.encode(dto.getNewPassword());
+        userMapper.update(null, new LambdaUpdateWrapper<SysUser>()
+                .eq(SysUser::getId, exist.getId())
+                .set(SysUser::getPassword, newHash)
+                .set(SysUser::getPwdUpdatedAt, LocalDateTime.now())
+                .set(SysUser::getPwdChangeRequired, 0));
+        passwordHistoryManager.record(exist.getId(), newHash);
+        // 改密后强制该用户全部会话下线，要求重新登录
+        evictUserTokens(exist.getId());
+        log.info("用户修改密码成功：{}", exist.getUsername());
+    }
+
+    @Override
+    public TotpSetupVO setupTotp() {
+        LoginUser loginUser = requireLoginUser();
+        String secret = TotpUtils.generateSecret();
+        redisTemplate.opsForValue().set(Constants.TOTP_SETUP_KEY_PREFIX + loginUser.getUserId(), secret,
+                Constants.TOTP_SETUP_EXPIRE_MINUTES, TimeUnit.MINUTES);
+        TotpSetupVO vo = new TotpSetupVO();
+        vo.setSecret(secret);
+        vo.setOtpauthUrl(TotpUtils.buildOtpAuthUrl(secret, loginUser.getUsername()));
+        return vo;
+    }
+
+    @Override
+    public void enableTotp(String code) {
+        LoginUser loginUser = requireLoginUser();
+        String key = Constants.TOTP_SETUP_KEY_PREFIX + loginUser.getUserId();
+        String secret = redisTemplate.opsForValue().get(key);
+        if (secret == null) {
+            throw new BizException("绑定已过期，请重新生成密钥");
+        }
+        if (code == null || !code.matches("\\d{" + TOTP_CODE_LENGTH + "}")
+                || !TotpUtils.verify(secret, code)) {
+            throw new BizException("动态口令错误，请核对认证器时间后重试");
+        }
+        userMapper.update(null, new LambdaUpdateWrapper<SysUser>()
+                .eq(SysUser::getId, loginUser.getUserId())
+                .set(SysUser::getTotpSecret, secret)
+                .set(SysUser::getTotpEnabled, 1));
+        redisTemplate.delete(key);
+        log.info("用户启用 TOTP 双因素：{}", loginUser.getUsername());
+    }
+
+    @Override
+    public void disableTotp(String password, String code) {
+        LoginUser loginUser = requireLoginUser();
+        SysUser exist = userMapper.selectById(loginUser.getUserId());
+        if (exist == null) {
+            throw new BizException("用户不存在");
+        }
+        if (password == null || !passwordEncoder.matches(password, exist.getPassword())) {
+            throw new BizException("登录密码不正确");
+        }
+        if (exist.getTotpEnabled() == null || exist.getTotpEnabled() != 1) {
+            throw new BizException("当前未启用动态口令");
+        }
+        if (code == null || !TotpUtils.verify(exist.getTotpSecret(), code)) {
+            throw new BizException("动态口令错误");
+        }
+        userMapper.update(null, new LambdaUpdateWrapper<SysUser>()
+                .eq(SysUser::getId, exist.getId())
+                .set(SysUser::getTotpSecret, null)
+                .set(SysUser::getTotpEnabled, 0));
+        log.info("用户关闭 TOTP 双因素：{}", exist.getUsername());
+    }
+
+    @Override
+    public void evictUserTokens(Long userId) {
+        if (userId == null) {
+            return;
+        }
+        String setKey = Constants.USER_TOKEN_KEY_PREFIX + userId;
+        Set<String> tokens = redisTemplate.opsForSet().members(setKey);
+        if (tokens != null) {
+            for (String token : tokens) {
+                redisTemplate.delete(TOKEN_KEY_PREFIX + token);
+            }
+        }
+        redisTemplate.delete(setKey);
+    }
+
+    /** 登录失败锁定检查：达到阈值后拒绝登录 */
+    private void checkLoginLock(String username) {
+        String key = Constants.LOGIN_FAIL_KEY_PREFIX + username;
+        String value = redisTemplate.opsForValue().get(key);
+        if (value != null) {
+            int times = Integer.parseInt(value);
+            if (times >= Constants.LOGIN_FAIL_MAX_TIMES) {
+                Long expire = redisTemplate.getExpire(key, TimeUnit.MINUTES);
+                throw new BizException("登录失败次数过多，账号已锁定，请 "
+                        + (expire == null || expire <= 0 ? Constants.LOGIN_LOCK_MINUTES : expire) + " 分钟后重试");
+            }
+        }
+    }
+
+    /** 记录一次登录失败，达到阈值时重置锁定窗口 */
+    private void recordLoginFail(String username) {
+        String key = Constants.LOGIN_FAIL_KEY_PREFIX + username;
+        Long times = redisTemplate.opsForValue().increment(key);
+        if (times != null && times == 1) {
+            redisTemplate.expire(key, Constants.LOGIN_LOCK_MINUTES, TimeUnit.MINUTES);
+        } else if (times != null && times >= Constants.LOGIN_FAIL_MAX_TIMES) {
+            redisTemplate.expire(key, Constants.LOGIN_LOCK_MINUTES, TimeUnit.MINUTES);
+        }
+        log.warn("登录失败：{}，累计失败 {} 次", username, times);
+    }
+
+    /** 登录成功后清除失败计数 */
+    private void clearLoginFail(String username) {
+        redisTemplate.delete(Constants.LOGIN_FAIL_KEY_PREFIX + username);
     }
 
     /** 校验验证码：一次性使用，校验后立即删除，防止暴力枚举与重放 */
@@ -322,6 +505,13 @@ public class AuthServiceImpl implements AuthService {
         } catch (Exception e) {
             throw new BizException("令牌签发失败：" + e.getMessage());
         }
+    }
+
+    /** 绑定用户与令牌（集合），用于强制下线 */
+    private void bindUserToken(Long userId, String token) {
+        String key = Constants.USER_TOKEN_KEY_PREFIX + userId;
+        redisTemplate.opsForSet().add(key, token);
+        redisTemplate.expire(key, Constants.SESSION_ABSOLUTE_HOURS, TimeUnit.HOURS);
     }
 
     /** 菜单树组装 */

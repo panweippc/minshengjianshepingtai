@@ -30,11 +30,10 @@ public class AuthInterceptor implements HandlerInterceptor {
     private final AuthService authService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    /** 白名单路径 */
+    /** 白名单路径（仅登录、验证码与接口文档；生产通过 prod profile 关闭文档端点） */
     private static final String[] WHITELIST = {
             "/api/auth/login",
             "/api/auth/captcha",
-            "/api/test/health",
             "/doc.html", "/v3/api-docs", "/swagger-ui", "/webjars", "/favicon.ico", "/error"
     };
 

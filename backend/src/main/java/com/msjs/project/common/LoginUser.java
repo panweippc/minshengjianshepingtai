@@ -29,11 +29,22 @@ public class LoginUser implements Serializable {
     private Set<String> perms;
     /** 有效数据权限范围：1全部 2本区及以下 3仅本区（多角色取最大范围，即最小值） */
     private Integer dataScope;
+    /** 登录时间戳（毫秒），用于会话绝对超时控制 */
+    private Long loginTime;
+
+    /** 是否需强制修改密码（派生展示用，不参与 Redis 序列化判断） */
+    private Boolean pwdChangeRequired;
 
     /** 是否超级管理员（派生属性，不参与序列化） */
     @JsonIgnore
     public boolean isAdmin() {
         return roleKeys != null && roleKeys.contains("admin");
+    }
+
+    /** 是否需强制修改密码（空值视为否） */
+    @JsonIgnore
+    public boolean isPwdChangeRequired() {
+        return Boolean.TRUE.equals(pwdChangeRequired);
     }
 
     /** 是否拥有指定权限 */

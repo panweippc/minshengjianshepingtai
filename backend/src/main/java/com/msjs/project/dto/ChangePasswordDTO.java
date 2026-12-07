@@ -17,7 +17,7 @@ public class ChangePasswordDTO {
     private String oldPassword;
 
     @NotBlank(message = "新密码不能为空")
-    @Size(min = 6, max = 32, message = "密码长度须为6-32位")
-    @Schema(description = "新密码")
+    @Size(min = 8, max = 32, message = "密码长度须为8-32位")
+    @Schema(description = "新密码（须含大小写字母、数字、特殊字符中至少三类）")
     private String newPassword;
 }

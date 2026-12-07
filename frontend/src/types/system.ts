@@ -6,6 +6,8 @@ export interface LoginDTO {
   captchaId: string
   /** 验证码 */
   captchaCode: string
+  /** 动态口令（启用 TOTP 后必填） */
+  totpCode?: string
 }
 
 /** 登录验证码 */
@@ -17,6 +19,21 @@ export interface CaptchaVO {
 /** 登录返回 */
 export interface LoginVO {
   token: string
+  realName?: string
+  /** 是否需强制修改密码 */
+  pwdChangeRequired?: boolean
+}
+
+/** TOTP 绑定信息 */
+export interface TotpSetupVO {
+  secret: string
+  otpauthUrl: string
+}
+
+/** 动态口令操作入参 */
+export interface TotpDTO {
+  code: string
+  password?: string
 }
 
 /** 当前用户信息 */
@@ -37,6 +54,10 @@ export interface UserInfoVO {
   roles: string[]
   perms: string[]
   menus: MenuVO[]
+  /** 是否需强制修改密码 */
+  pwdChangeRequired?: boolean
+  /** 是否已启用动态口令 */
+  totpEnabled?: boolean
 }
 
 /** 个人资料修改入参 */
@@ -266,12 +287,14 @@ export interface FacilityVO {
   updateTime: string
 }
 
-/** 文件上传结果 */
+/** 文件上传结果（与后端 FileUploadVO 对齐） */
 export interface FileUploadVO {
+  fileId: string
   fileName: string
-  filePath: string
-  fileHash: string
+  fileKey: string
+  bucket: string
   fileSize: number
+  fileHash: string
 }
 
 /** 区划设施数量统计（左侧区划树徽标） */

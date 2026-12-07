@@ -1,0 +1,55 @@
+# 民生建设项目管理平台 生产环境配置
+# 启动方式：java -jar msjs-backend.jar --spring.profiles.active=prod
+# 所有敏感信息必须通过环境变量注入，禁止写入配置文件或提交到仓库。
+
+spring:
+  datasource:
+    # 生产必须启用 SSL：useSSL=true
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 5000ms
+
+# 敏感信息加密主密钥（必填，缺失将拒绝启动）
+security:
+  sensitive-key: ${MSJS_SENSITIVE_KEY}
+
+# MinIO 对象存储（必填）
+minio:
+  endpoint: ${MINIO_ENDPOINT}
+  access-key: ${MINIO_ACCESS_KEY}
+  secret-key: ${MINIO_SECRET_KEY}
+
+# 跨域来源白名单（必填，多个用英文逗号分隔，禁止使用 *）
+cors:
+  allowed-origin-patterns: ${CORS_ALLOWED_ORIGINS}
+
+# 生产关闭接口文档，避免攻击面暴露
+knife4j:
+  enable: false
+springdoc:
+  swagger-ui:
+    enabled: false
+  api-docs:
+    enabled: false
+
+# 生产日志级别：严禁 debug（避免 SQL 与参数泄露）
+logging:
+  level:
+    root: info
+    com.msjs.project: info
+
+# 内置管理员初始密码（仅首次初始化有效，必须满足复杂度策略；未配置则生成随机密码并输出到启动日志一次）
+app:
+  security:
+    init-admin-password: ${APP_INIT_ADMIN_PASSWORD:}
+
+# 审计日志留存天数（等保要求不少于 180 天；0 表示永久保留）
+audit:
+  log:
+    retention-days: ${AUDIT_LOG_RETENTION_DAYS:180}

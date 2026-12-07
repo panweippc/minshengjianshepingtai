@@ -26,8 +26,7 @@
     <el-card shadow="never" style="margin-top: 12px">
       <template #header>
         <div class="card-header">
-          <span>操作日志</span>
-          <el-button v-if="store.hasPerm('system:log:delete')" type="danger" icon="Delete" @click="handleClear">清空日志</el-button>
+          <span>操作日志（审计记录只读，不支持删除）</span>
         </div>
       </template>
       <el-table v-loading="loading" :data="tableData" border stripe>
@@ -65,13 +64,9 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
-import { getLogPage, clearLogs } from '@/api/log'
-import { useUserStore } from '@/stores/user'
+import { getLogPage } from '@/api/log'
 import type { OperLogVO } from '@/types/system'
 import type { PageQuery } from '@/types/common'
-
-const store = useUserStore()
 
 const query = reactive<PageQuery & { username?: string; module?: string; method?: string }>({ pageNum: 1, pageSize: 10 })
 const total = ref(0)
@@ -118,14 +113,6 @@ const resetQuery = () => {
   query.module = ''
   query.method = ''
   handleQuery()
-}
-
-const handleClear = () => {
-  ElMessageBox.confirm('确认清空全部操作日志？', '警告', { type: 'warning', confirmButtonText: '清空', cancelButtonText: '取消' }).then(async () => {
-    await clearLogs()
-    ElMessage.success('日志已清空')
-    loadData()
-  })
 }
 
 onMounted(() => {

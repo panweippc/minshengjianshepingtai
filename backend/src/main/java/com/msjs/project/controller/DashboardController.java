@@ -1,6 +1,7 @@
 package com.msjs.project.controller;
 
 import com.msjs.project.common.Result;
+import com.msjs.project.common.annotation.RequirePerm;
 import com.msjs.project.service.DashboardService;
 import com.msjs.project.vo.DashboardOverviewVO;
 import com.msjs.project.vo.ScreenOverviewVO;
@@ -29,6 +30,7 @@ public class DashboardController {
     }
 
     @Operation(summary = "数据大屏聚合统计（核心指标、资金趋势、项目状态、村域态势、物资与实时事件）")
+    @RequirePerm("screen:view")
     @GetMapping("/screen")
     public Result<ScreenOverviewVO> screen() {
         return Result.ok(dashboardService.screen());

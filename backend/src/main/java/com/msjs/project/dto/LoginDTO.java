@@ -26,4 +26,7 @@ public class LoginDTO {
     @NotBlank(message = "验证码不能为空")
     @Schema(description = "验证码")
     private String captchaCode;
+
+    @Schema(description = "动态口令（启用 TOTP 双因素后必填，6 位数字）")
+    private String totpCode;
 }

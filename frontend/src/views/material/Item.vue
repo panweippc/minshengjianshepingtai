@@ -417,7 +417,7 @@ const handleExport = async () => {
   }
   try {
     // 动态加载 ExcelJS 浏览器构建版本（UMD），按需加载避免首屏体积过大
-    const ExcelJS = (await import('exceljs/dist/exceljs.min.js')) as unknown as typeof ExcelJSType
+    const ExcelJS = (await import('exceljs')) as unknown as typeof ExcelJSType
 
     // 若当前页选中项已包含全部选中 ID，直接用表格数据；否则按 ID 拉取
     const currentPageIds = new Set(selectedRows.value.map((r) => r.id))

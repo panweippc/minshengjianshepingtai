@@ -196,6 +196,15 @@
           <el-input v-model="profileForm.phone" placeholder="请输入联系电话" maxlength="11" />
         </el-form-item>
 
+        <div class="form-section-title">动态口令（双因素认证）</div>
+        <el-form-item label="当前状态">
+          <el-tag :type="userInfo?.totpEnabled ? 'success' : 'info'" style="margin-right: 12px">
+            {{ userInfo?.totpEnabled ? '已启用' : '未启用' }}
+          </el-tag>
+          <el-button v-if="!userInfo?.totpEnabled" link type="primary" @click="handleSetupTotp">启用</el-button>
+          <el-button v-else link type="danger" @click="handleDisableTotp">关闭</el-button>
+        </el-form-item>
+
         <div class="form-section-title">修改登录密码</div>
         <el-form-item label="原密码" prop="oldPassword">
           <el-input
@@ -289,11 +298,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormItemRule, FormRules } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { storeToRefs } from 'pinia'
-import { updateProfile, changePassword } from '@/api/auth'
+import { updateProfile, changePassword, setupTotp, enableTotp, disableTotp } from '@/api/auth'
 import { getLoginReminders } from '@/api/declaration'
 import type { DeclarationLoginReminderItem } from '@/api/declaration'
 
@@ -633,6 +642,46 @@ const handleSaveProfile = async () => {
 
 /** 当前激活菜单 */
 const activeMenu = computed(() => route.path)
+
+/** 启用动态口令：生成密钥 → 认证器添加 → 输入 6 位口令确认 */
+const handleSetupTotp = async () => {
+  try {
+    const res = await setupTotp()
+    await ElMessageBox.alert(
+      `请在认证器（如 Google Authenticator）中手动添加密钥：${res.data.secret}，完成后点击下一步。`,
+      '绑定动态口令',
+      { confirmButtonText: '下一步' }
+    )
+    const { value } = await ElMessageBox.prompt('请输入认证器生成的 6 位动态口令', '启用动态口令', {
+      inputPattern: /^\d{6}$/,
+      inputErrorMessage: '请输入 6 位数字'
+    })
+    await enableTotp({ code: value })
+    ElMessage.success('动态口令已启用，下次登录需输入')
+    await store.fetchUserInfo()
+  } catch {
+    // 用户取消或接口错误（拦截器已提示）
+  }
+}
+
+/** 关闭动态口令：校验登录密码 + 当前口令 */
+const handleDisableTotp = async () => {
+  try {
+    const pwd = await ElMessageBox.prompt('请输入登录密码', '关闭动态口令', {
+      inputType: 'password',
+      inputErrorMessage: '请输入登录密码'
+    })
+    const code = await ElMessageBox.prompt('请输入当前动态口令', '关闭动态口令', {
+      inputPattern: /^\d{6}$/,
+      inputErrorMessage: '请输入 6 位数字'
+    })
+    await disableTotp({ password: pwd.value, code: code.value })
+    ElMessage.success('动态口令已关闭')
+    await store.fetchUserInfo()
+  } catch {
+    // 用户取消或接口错误（拦截器已提示）
+  }
+}
 
 /** 用户下拉命令 */
 const handleCommand = (cmd: string) => {

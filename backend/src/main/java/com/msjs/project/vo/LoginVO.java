@@ -15,4 +15,7 @@ public class LoginVO {
 
     @Schema(description = "姓名")
     private String realName;
+
+    @Schema(description = "是否需强制修改密码：true 时前端跳转改密页")
+    private Boolean pwdChangeRequired;
 }

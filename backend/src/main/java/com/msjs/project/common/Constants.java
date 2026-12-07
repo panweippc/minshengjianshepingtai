@@ -209,4 +209,38 @@ public final class Constants {
     public static final int CAPTCHA_IMAGE_HEIGHT = 40;
     /** 登录验证码字符集：剔除 0/O/1/I 等易混淆字符 */
     public static final String CAPTCHA_CHARS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+    /** 密码最小长度（等保三级：8 位以上，含大小写字母、数字、特殊字符） */
+    public static final int PASSWORD_MIN_LENGTH = 8;
+    /** 密码最大长度 */
+    public static final int PASSWORD_MAX_LENGTH = 32;
+    /** 密码有效期（天），超期强制修改 */
+    public static final int PASSWORD_MAX_AGE_DAYS = 90;
+    /** 历史密码校验条数：新密码不得与最近 N 次密码相同 */
+    public static final int PASSWORD_HISTORY_COUNT = 5;
+
+    /** 登录失败计数 Redis 键前缀 */
+    public static final String LOGIN_FAIL_KEY_PREFIX = "msjs:login:fail:";
+    /** 登录失败锁定阈值（次） */
+    public static final int LOGIN_FAIL_MAX_TIMES = 5;
+    /** 登录锁定时长（分钟） */
+    public static final long LOGIN_LOCK_MINUTES = 15;
+
+    /** 用户令牌集合 Redis 键前缀（用于改密/停用后强制下线） */
+    public static final String USER_TOKEN_KEY_PREFIX = "msjs:user:token:";
+    /** 会话绝对有效期（小时），超过后无论是否活跃都需重新登录 */
+    public static final long SESSION_ABSOLUTE_HOURS = 8;
+
+    /** 分片上传归属绑定 Redis 键前缀 */
+    public static final String UPLOAD_OWNER_KEY_PREFIX = "msjs:upload:owner:";
+    /** 分片上传归属绑定有效期（小时） */
+    public static final long UPLOAD_OWNER_HOURS = 24;
+
+    /** TOTP 绑定临时密钥 Redis 键前缀 */
+    public static final String TOTP_SETUP_KEY_PREFIX = "msjs:totp:setup:";
+    /** TOTP 绑定临时密钥有效期（分钟） */
+    public static final long TOTP_SETUP_EXPIRE_MINUTES = 10;
+
+    /** 业务码：需要输入动态口令（前端据此展示 TOTP 输入框） */
+    public static final int CODE_TOTP_REQUIRED = 428;
 }

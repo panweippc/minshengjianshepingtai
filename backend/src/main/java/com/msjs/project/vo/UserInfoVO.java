@@ -55,6 +55,12 @@ public class UserInfoVO {
     @Schema(description = "数据权限范围：1全部 2本区及以下 3仅本区")
     private Integer dataScope;
 
+    @Schema(description = "是否需强制修改密码")
+    private Boolean pwdChangeRequired;
+
+    @Schema(description = "是否已启用动态口令双因素")
+    private Boolean totpEnabled;
+
     @Schema(description = "可见菜单树（目录+菜单）")
     private List<SysMenu> menus;
 }

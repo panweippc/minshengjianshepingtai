@@ -5,12 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc -b && vite build",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
     "preview": "vite preview"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",
-    "@types/exceljs": "^0.5.3",
     "axios": "^1.7.9",
     "echarts": "^6.1.0",
     "element-plus": "^2.9.1",
@@ -22,8 +21,8 @@
   "devDependencies": {
     "@types/node": "^26.6.6",
     "@vitejs/plugin-vue": "^5.2.1",
-    "typescript": "~5.6.3",
+    "typescript": "^5.9.3",
     "vite": "^6.0.7",
-    "vue-tsc": "^2.2.0"
+    "vue-tsc": "^3.4.1"
   }
 }

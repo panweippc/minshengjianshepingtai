@@ -3,6 +3,7 @@ package com.msjs.project.controller;
 import com.msjs.project.common.Constants;
 import com.msjs.project.common.Result;
 import com.msjs.project.common.annotation.OperLog;
+import com.msjs.project.common.annotation.RequirePerm;
 import com.msjs.project.dto.ChunkMergeDTO;
 import com.msjs.project.service.FileService;
 import com.msjs.project.vo.FileUploadVO;
@@ -34,6 +35,7 @@ public class FileController {
     private final FileService fileService;
 
     @Operation(summary = "上传文件（写入正式归档桶，返回对象信息）")
+    @RequirePerm("file:upload")
     @OperLog(module = "附件管理", operation = "上传附件")
     @PostMapping("/upload")
     public Result<FileUploadVO> upload(
@@ -44,6 +46,7 @@ public class FileController {
     }
 
     @Operation(summary = "生成时效签名URL（预览或下载）")
+    @RequirePerm("file:preview")
     @OperLog(module = "附件管理", operation = "预览/下载附件")
     @GetMapping("/presign")
     public Result<String> presign(
@@ -55,6 +58,7 @@ public class FileController {
     }
 
     @Operation(summary = "上传单个分片（写入 upload-temp 临时桶）")
+    @RequirePerm("file:upload")
     @OperLog(module = "文件管理", operation = "上传文件分片")
     @PostMapping("/chunk")
     public Result<Void> uploadChunk(
@@ -66,13 +70,15 @@ public class FileController {
     }
 
     @Operation(summary = "查询已上传分片序号（断点续传）")
+    @RequirePerm("file:upload")
     @GetMapping("/chunk/status")
     public Result<List<Integer>> chunkStatus(
             @Parameter(description = "上传标识（仅允许字母、数字、中划线）") @RequestParam String uploadId) {
         return Result.ok(fileService.chunkStatus(uploadId));
     }
 
-    @Operation(summary = "合并分片（合并后写入正式归档桶，命中秒传则复用已有文件）")
+    @Operation(summary = "合并分片（合并后写入正式归档桶）")
+    @RequirePerm("file:upload")
     @OperLog(module = "文件管理", operation = "合并文件分片")
     @PostMapping("/chunk/merge")
     public Result<FileUploadVO> mergeChunks(@Valid @RequestBody ChunkMergeDTO dto) {

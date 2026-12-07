@@ -22,7 +22,10 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(BizException.class)
     public Result<Void> handleBizException(BizException e) {
         log.warn("业务异常：{}", e.getMessage());
-        return Result.fail(e.getMessage());
+        Result<Void> result = Result.fail(e.getMessage());
+        // 保留业务码（如 401 未登录、428 需要动态口令），供前端做差异化处理
+        result.setCode(e.getCode() == null ? Constants.FAIL_CODE : e.getCode());
+        return result;
     }
 
     /** JSR380 参数校验异常（@RequestBody） */
@@ -48,14 +51,10 @@ public class GlobalExceptionHandler {
         return Result.fail("缺少必填参数：" + e.getParameterName());
     }
 
-    /** 兜底异常：不向前端暴露堆栈（开发阶段额外透出原始 msg 便于排查） */
+    /** 兜底异常：不向前端暴露任何内部信息，完整堆栈仅写入服务端日志 */
     @ExceptionHandler(Exception.class)
     public Result<Void> handleException(Exception e) {
         log.error("系统异常", e);
-        String rawMsg = e.getMessage();
-        if (rawMsg != null && !rawMsg.isBlank()) {
-            return Result.fail("系统繁忙：" + rawMsg);
-        }
         return Result.fail("系统繁忙，请稍后重试");
     }
 }

@@ -32,6 +32,20 @@ service.interceptors.response.use(
     if (res.code === 200) {
       return res as unknown as typeof response
     }
+    // 业务码 401：token 失效，清理本地状态并跳转登录（避免页面反复报错）
+    if (res.code === 401) {
+      localStorage.removeItem('token')
+      localStorage.removeItem('pwdChangeRequired')
+      if (window.location.pathname !== '/login') {
+        ElMessage.error('登录已过期，请重新登录')
+        window.location.href = '/login'
+      }
+      return Promise.reject(Object.assign(new Error(res.msg || '未登录'), { code: 401 }))
+    }
+    // 业务码 428：需要动态口令，交由登录页展示 TOTP 输入框
+    if (res.code === 428) {
+      return Promise.reject(Object.assign(new Error(res.msg || '请输入动态口令'), { code: 428 }))
+    }
     ElMessage.error(res.msg || '请求失败')
     return Promise.reject(new Error(res.msg || '请求失败'))
   },

@@ -773,7 +773,7 @@ const handleExport = async () => {
     return
   }
   try {
-    const ExcelJS = (await import('exceljs/dist/exceljs.min.js')) as unknown as typeof ExcelJSType
+    const ExcelJS = (await import('exceljs')) as unknown as typeof ExcelJSType
 
     const currentPageIds = new Set(selectedDetailRows.value.map((row) => row.id))
     const needFetch = selectedDetailIds.value.some((id) => !currentPageIds.has(id))
@@ -839,7 +839,7 @@ const handleOrderExport = async () => {
     return
   }
   try {
-    const ExcelJS = (await import('exceljs/dist/exceljs.min.js')) as unknown as typeof ExcelJSType
+    const ExcelJS = (await import('exceljs')) as unknown as typeof ExcelJSType
     const rows = selectedOrderRows.value
 
     const workbook = new ExcelJS.Workbook()

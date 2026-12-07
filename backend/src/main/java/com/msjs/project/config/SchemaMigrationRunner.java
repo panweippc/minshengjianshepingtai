@@ -59,6 +59,9 @@ public class SchemaMigrationRunner implements ApplicationRunner {
         ensureMaterialRegion();
         ensureHouseholdSensitiveEncryption();
         ensureBackupModule();
+        ensureUserSecurityColumns();
+        ensurePasswordHistoryTable();
+        ensureSysUserPhoneEncryption();
     }
 
     /**
@@ -152,6 +155,99 @@ public class SchemaMigrationRunner implements ApplicationRunner {
     /** 生成不重复的菜单ID（雪花ID段，避免与固定种子ID冲突） */
     private long nextMenuId() {
         return System.currentTimeMillis() * 10000 + (long) (Math.random() * 10000);
+    }
+
+    /**
+     * 用户安全字段：密码修改时间、强制改密标记、TOTP 双因素密钥。
+     * 存量账号统一以当前时间作为密码基线，避免升级后立即触发 90 天过期；
+     * 内置管理员 admin 首次升级时强制修改默认密码（仅 pwd_updated_at 为空时执行一次，幂等）。
+     */
+    private void ensureUserSecurityColumns() {
+        if (!tableExists("t_sys_user")) {
+            log.info("[Migration] t_sys_user 不存在，跳过用户安全字段迁移");
+            return;
+        }
+        addColumnIfAbsent("t_sys_user", "pwd_updated_at",
+                "DATETIME NULL COMMENT '密码最近修改时间'");
+        addColumnIfAbsent("t_sys_user", "pwd_change_required",
+                "TINYINT NOT NULL DEFAULT 0 COMMENT '是否强制修改密码：1是 0否'");
+        addColumnIfAbsent("t_sys_user", "totp_secret",
+                "VARCHAR(64) NULL COMMENT 'TOTP 动态口令密钥（Base32）'");
+        addColumnIfAbsent("t_sys_user", "totp_enabled",
+                "TINYINT NOT NULL DEFAULT 0 COMMENT '是否启用动态口令：1是 0否'");
+
+        int adminMarked = jdbcTemplate.update(
+                "UPDATE t_sys_user SET pwd_change_required = 1 " +
+                        "WHERE username = 'admin' AND pwd_updated_at IS NULL");
+        int baseline = jdbcTemplate.update(
+                "UPDATE t_sys_user SET pwd_updated_at = NOW() WHERE pwd_updated_at IS NULL");
+        if (adminMarked > 0) {
+            log.warn("[Migration] 已要求内置管理员 admin 首次登录修改默认密码");
+        }
+        if (baseline > 0) {
+            log.info("[Migration] 已初始化 {} 个账号的密码修改时间基线", baseline);
+        }
+    }
+
+    /** 历史密码表（等保三级：最近 5 次密码不可复用） */
+    private void ensurePasswordHistoryTable() {
+        try {
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS t_sys_password_history (" +
+                            "  id BIGINT NOT NULL PRIMARY KEY COMMENT '主键（雪花ID）'," +
+                            "  user_id BIGINT NOT NULL COMMENT '用户ID'," +
+                            "  password_hash VARCHAR(100) NOT NULL COMMENT '历史密码（BCrypt）'," +
+                            "  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '记录时间'," +
+                            "  KEY idx_pwd_history_user (user_id)" +
+                            ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户历史密码'");
+            log.info("[Migration] t_sys_password_history 表已就绪");
+        } catch (Exception e) {
+            log.warn("[Migration] 创建历史密码表失败：{}", e.getMessage());
+        }
+    }
+
+    /**
+     * 系统用户手机号加密迁移：列扩容至 VARCHAR(255)，存量明文统一加密。
+     * 与户基础信息一致，使用 AES-256-GCM 确定性加密，前缀 ENC: 幂等识别。
+     */
+    private void ensureSysUserPhoneEncryption() {
+        if (!tableExists("t_sys_user")) {
+            return;
+        }
+        Long maxLength = jdbcTemplate.queryForObject(
+                "SELECT CHARACTER_MAXIMUM_LENGTH FROM INFORMATION_SCHEMA.COLUMNS " +
+                        "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 't_sys_user' AND COLUMN_NAME = 'phone'",
+                Long.class);
+        if (maxLength != null && maxLength < 255) {
+            jdbcTemplate.update(
+                    "ALTER TABLE t_sys_user MODIFY COLUMN phone VARCHAR(255) NULL COMMENT '手机号（AES-256-GCM 密文）'");
+            log.info("[Migration] 已将 t_sys_user.phone 扩容为 VARCHAR(255)");
+        }
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, phone FROM t_sys_user " +
+                        "WHERE phone IS NOT NULL AND phone <> '' AND phone NOT LIKE 'ENC:%'");
+        int affected = 0;
+        for (Map<String, Object> row : rows) {
+            jdbcTemplate.update("UPDATE t_sys_user SET phone = ? WHERE id = ?",
+                    sensitiveDataCipher.encrypt(String.valueOf(row.get("phone"))), row.get("id"));
+            affected++;
+        }
+        if (affected > 0) {
+            log.info("[Migration] 已完成 {} 条系统用户手机号加密", affected);
+        }
+    }
+
+    /** 幂等新增列（列存在则跳过） */
+    private void addColumnIfAbsent(String table, String column, String definition) {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS " +
+                        "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+                Integer.class, table, column);
+        if (count != null && count > 0) {
+            return;
+        }
+        jdbcTemplate.update("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+        log.info("[Migration] 已为 {}.{} 新增列", table, column);
     }
 
     /**
@@ -511,7 +607,10 @@ public class SchemaMigrationRunner implements ApplicationRunner {
                 // 档案管理（父：path=/archive 或 path=/project/archive）
                 new String[]{"archive:view", "档案查看", "archive"},
                 new String[]{"archive:edit", "档案编辑", "archive"},
-                new String[]{"archive:export", "档案导出", "archive"}
+                new String[]{"archive:export", "档案导出", "archive"},
+                // 附件管理（等保要求文件接口增加功能权限，父菜单挂在用户管理下，按钮不参与路由）
+                new String[]{"file:upload", "附件上传", "system:user"},
+                new String[]{"file:preview", "附件预览", "system:user"}
         );
 
         java.util.List<Long> insertedIds = new java.util.ArrayList<>();

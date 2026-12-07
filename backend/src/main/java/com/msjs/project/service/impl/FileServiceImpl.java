@@ -1,6 +1,5 @@
 package com.msjs.project.service.impl;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.msjs.project.common.BizException;
 import com.msjs.project.common.Constants;
 import com.msjs.project.common.LoginUser;
@@ -24,13 +23,14 @@ import io.minio.RemoveObjectsArgs;
 import io.minio.Result;
 import io.minio.StatObjectArgs;
 import io.minio.StatObjectResponse;
-import io.minio.errors.ErrorResponseException;
 import io.minio.http.Method;
 import io.minio.messages.DeleteError;
 import io.minio.messages.DeleteObject;
 import io.minio.messages.Item;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -52,7 +52,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 
 /**
- * 文件服务实现：MinIO 上传、SHA256 流式哈希、秒传去重、分片续传、时效签名URL
+ * 文件服务实现：MinIO 上传、SHA256 流式哈希、分片续传、时效签名URL
  * 安全要求：后缀黑名单、大小限制在上传入口强制校验；预览/下载仅使用时效签名URL
  */
 @Slf4j
@@ -70,14 +70,19 @@ public class FileServiceImpl implements FileService {
     private static final String DEFAULT_OPERATOR = "system";
     /** 业务类型最大长度（与表字段 biz_type VARCHAR(32) 对齐） */
     private static final int BIZ_TYPE_MAX_LENGTH = 32;
+    /** 存在 file_key 的业务附件表（历史附件可能未登记 t_sys_file，作为访问兜底） */
+    private static final java.util.List<String> ATTACHMENT_TABLES = java.util.List.of(
+            "t_base_household_attachment",
+            "t_declaration_attachment",
+            "t_project_acceptance_attachment",
+            "t_project_approval_attachment",
+            "t_project_construction_attachment",
+            "t_project_fund_attachment");
 
     private final MinioClient minioClient;
     private final SysFileMapper sysFileMapper;
-
-    @Override
-    public FileUploadVO upload(MultipartFile file) {
-        return upload(file, Constants.DEFAULT_BIZ_TYPE);
-    }
+    private final JdbcTemplate jdbcTemplate;
+    private final StringRedisTemplate redisTemplate;
 
     @Override
     public FileUploadVO upload(MultipartFile file, String bizType) {
@@ -122,7 +127,7 @@ public class FileServiceImpl implements FileService {
 
             SysFile record = persistRecord(null, originalName, fileKey,
                     Constants.BUCKET_ARCHIVE_FORMAL, file.getSize(), contentType, sha256, effectiveBizType);
-            return toVO(record, false);
+            return toVO(record);
         } catch (BizException e) {
             throw e;
         } catch (Exception e) {
@@ -141,6 +146,18 @@ public class FileServiceImpl implements FileService {
                 && !Constants.BUCKET_ARCHIVE_FORMAL.equals(bucket)
                 && !Constants.BUCKET_ARCHIVE_HISTORY.equals(bucket)) {
             throw new BizException("非法的存储桶");
+        }
+        // 路径穿越防护：对象 key 不允许出现 .. 或以 / 开头
+        if (fileKey.contains("..") || fileKey.startsWith("/")) {
+            throw new BizException("非法的文件标识");
+        }
+        if (Constants.BUCKET_UPLOAD_TEMP.equals(bucket)) {
+            // 临时分片：仅允许上传任务的发起人访问
+            String uploadId = fileKey.contains("/") ? fileKey.substring(0, fileKey.indexOf('/')) : fileKey;
+            verifyUploadOwner(uploadId);
+        } else {
+            // 归档桶：必须存在文件登记记录或业务附件引用，防止任意 key 被签名下载
+            assertFileAccessible(fileKey);
         }
         try {
             GetPresignedObjectUrlArgs.Builder builder = GetPresignedObjectUrlArgs.builder()
@@ -166,6 +183,8 @@ public class FileServiceImpl implements FileService {
     @Override
     public void uploadChunk(String uploadId, int chunkIndex, MultipartFile chunk) {
         String validUploadId = validateUploadId(uploadId);
+        // 分片归属绑定：上传任务仅允许发起人继续追加分片，防止分片劫持
+        bindUploadOwner(validUploadId);
         if (chunkIndex < 0) {
             throw new BizException("分片序号不能小于0");
         }
@@ -194,6 +213,7 @@ public class FileServiceImpl implements FileService {
     @Override
     public List<Integer> chunkStatus(String uploadId) {
         String validUploadId = validateUploadId(uploadId);
+        verifyUploadOwner(validUploadId);
         try {
             ensureBucket(Constants.BUCKET_UPLOAD_TEMP);
             return listChunkIndexes(validUploadId);
@@ -206,6 +226,7 @@ public class FileServiceImpl implements FileService {
     @Override
     public FileUploadVO mergeChunks(String uploadId, int totalChunks, String fileName, String bizType) {
         String validUploadId = validateUploadId(uploadId);
+        verifyUploadOwner(validUploadId);
         if (totalChunks < 1 || totalChunks > Constants.CHUNK_MAX_COUNT) {
             throw new BizException("分片总数必须在 1 ~ " + Constants.CHUNK_MAX_COUNT + " 之间");
         }
@@ -282,7 +303,7 @@ public class FileServiceImpl implements FileService {
                     sha256, effectiveBizType);
             // 归档完成后清理该 uploadId 下全部临时分片与合并对象
             removeTempObjects(validUploadId);
-            return toVO(record, false);
+            return toVO(record);
         } catch (BizException e) {
             throw e;
         } catch (Exception e) {
@@ -304,7 +325,7 @@ public class FileServiceImpl implements FileService {
         return HexFormat.of().formatHex(digest.digest());
     }
 
-    /** 流式计算 MinIO 对象的 SHA256（用于分片合并后的秒传判断） */
+    /** 流式计算 MinIO 对象的 SHA256（用于分片合并后的文件校验） */
     private String calcObjectSha256(String objectName) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         try (InputStream in = new BufferedInputStream(
@@ -320,16 +341,7 @@ public class FileServiceImpl implements FileService {
         return HexFormat.of().formatHex(digest.digest());
     }
 
-    /** 按 SHA256 查询已归档文件记录（逻辑删除条件由 MyBatis-Plus 自动追加） */
-    private SysFile findExistingBySha256(String sha256) {
-        return sysFileMapper.selectOne(new LambdaQueryWrapper<SysFile>()
-                .eq(SysFile::getSha256, sha256));
-    }
-
-    /**
-     * 落库文件元数据
-     * staleRecord 不为空表示该 SHA256 已有记录但对象已丢失，复用原记录修复元数据，避免 uk_sha256 冲突
-     */
+    /** 落库文件元数据 */
     private SysFile persistRecord(SysFile staleRecord, String fileName, String fileKey, String bucket,
                                  long fileSize, String contentType, String sha256, String bizType) {
         SysFile record = staleRecord == null ? new SysFile() : staleRecord;
@@ -352,10 +364,9 @@ public class FileServiceImpl implements FileService {
     }
 
     /** 组装上传结果（不包含内部字段） */
-    private FileUploadVO toVO(SysFile record, boolean exist) {
+    private FileUploadVO toVO(SysFile record) {
         FileUploadVO vo = new FileUploadVO();
         vo.setFileId(record.getId());
-        vo.setExist(exist);
         vo.setFileName(record.getFileName());
         vo.setFileKey(record.getFileKey());
         vo.setBucket(record.getBucket());
@@ -442,24 +453,6 @@ public class FileServiceImpl implements FileService {
         }
     }
 
-    /** 校验对象是否真实存在（不存在或校验异常均按不存在处理，交由调用方重新上传） */
-    private boolean isObjectExists(String bucket, String fileKey) {
-        if (bucket == null || bucket.isBlank() || fileKey == null || fileKey.isBlank()) {
-            return false;
-        }
-        try {
-            minioClient.statObject(StatObjectArgs.builder().bucket(bucket).object(fileKey).build());
-            return true;
-        } catch (ErrorResponseException e) {
-            log.warn("文件对象不存在，按失效处理: {}/{}, code={}", bucket, fileKey,
-                    e.errorResponse() == null ? null : e.errorResponse().code());
-            return false;
-        } catch (Exception e) {
-            log.warn("校验文件对象失败，按不存在处理: {}/{}", bucket, fileKey, e);
-            return false;
-        }
-    }
-
     /** 原始文件名缺省处理 */
     private String resolveOriginalName(MultipartFile file) {
         return file.getOriginalFilename() == null ? "unnamed" : file.getOriginalFilename();
@@ -471,9 +464,15 @@ public class FileServiceImpl implements FileService {
         return dotIdx >= 0 ? fileName.substring(dotIdx + 1).toLowerCase() : "";
     }
 
-    /** 后缀黑名单校验（可执行文件禁止上传） */
+    /**
+     * 后缀白名单校验（等保要求：仅允许业务必需的文档/图片/压缩包类型）
+     * 无扩展名一律拒绝，避免可执行内容伪装上传。
+     */
     private void checkSuffix(String suffix) {
-        if (!suffix.isEmpty() && Constants.FILE_SUFFIX_BLACKLIST.contains(suffix)) {
+        if (suffix == null || suffix.isEmpty()) {
+            throw new BizException("文件缺少扩展名，不允许上传");
+        }
+        if (!Constants.ALLOWED_UPLOAD_EXTENSIONS.contains("." + suffix)) {
             throw new BizException("不允许上传 ." + suffix + " 类型文件");
         }
     }
@@ -503,5 +502,64 @@ public class FileServiceImpl implements FileService {
         if (!exists) {
             minioClient.makeBucket(MakeBucketArgs.builder().bucket(bucket).build());
         }
+    }
+
+    /**
+     * 归档文件访问校验：必须存在文件登记记录或业务附件引用。
+     * 目的：阻止任意 fileKey 被签名下载（横向越权）。
+     * 历史附件存在未登记 t_sys_file 的情况，因此额外查业务附件表兜底。
+     */
+    private void assertFileAccessible(String fileKey) {
+        Integer registered = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM t_sys_file WHERE file_key = ? AND deleted = 0",
+                Integer.class, fileKey);
+        if (registered != null && registered > 0) {
+            return;
+        }
+        for (String table : ATTACHMENT_TABLES) {
+            try {
+                Integer referenced = jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM " + table + " WHERE file_key = ?", Integer.class, fileKey);
+                if (referenced != null && referenced > 0) {
+                    return;
+                }
+            } catch (Exception e) {
+                // 表不存在或字段差异：忽略该表，继续检查其他附件表
+                log.debug("校验附件表 {} 失败：{}", table, e.getMessage());
+            }
+        }
+        throw new BizException("无权访问该文件，请刷新后重试");
+    }
+
+    /** 绑定分片上传任务归属（首次调用绑定当前用户，有效期 24 小时） */
+    private void bindUploadOwner(String uploadId) {
+        String userId = currentUserId();
+        String key = Constants.UPLOAD_OWNER_KEY_PREFIX + uploadId;
+        Boolean success = redisTemplate.opsForValue().setIfAbsent(key, userId,
+                Constants.UPLOAD_OWNER_HOURS, TimeUnit.HOURS);
+        if (Boolean.FALSE.equals(success)) {
+            String owner = redisTemplate.opsForValue().get(key);
+            if (owner != null && !owner.equals(userId)) {
+                throw new BizException("无权操作该上传任务");
+            }
+        }
+    }
+
+    /** 校验分片上传任务归属 */
+    private void verifyUploadOwner(String uploadId) {
+        String userId = currentUserId();
+        String owner = redisTemplate.opsForValue().get(Constants.UPLOAD_OWNER_KEY_PREFIX + uploadId);
+        if (owner != null && !owner.equals(userId)) {
+            throw new BizException("无权操作该上传任务");
+        }
+    }
+
+    /** 当前登录用户ID，未登录时抛出业务异常 */
+    private String currentUserId() {
+        LoginUser user = UserContext.get();
+        if (user == null || user.getUserId() == null) {
+            throw new BizException(401, "未登录或登录已过期，请重新登录");
+        }
+        return String.valueOf(user.getUserId());
     }
 }

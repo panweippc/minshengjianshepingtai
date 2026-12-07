@@ -5,6 +5,7 @@ import com.msjs.project.common.LoginUser;
 import com.msjs.project.common.Result;
 import com.msjs.project.common.UserContext;
 import com.msjs.project.common.annotation.OperLog;
+import com.msjs.project.common.crypto.SensitiveMaskUtils;
 import com.msjs.project.entity.SysOperLog;
 import com.msjs.project.service.SysOperLogService;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -24,6 +25,7 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.stream.Collectors;
 
 /**
@@ -39,6 +41,10 @@ public class OperLogAspect {
 
     /** 参数最大留存长度 */
     private static final int PARAM_MAX_LEN = 2000;
+
+    /** 敏感字段 JSON 匹配：字段名 + 字符串值（仅替换值，避免误伤长数字 ID） */
+    private static final java.util.regex.Pattern SENSITIVE_FIELD_PATTERN = java.util.regex.Pattern.compile(
+            "\"(headIdCard|idCard|idCardNo|contactPhone|phone|mobile|phoneNumber|bankCard|email|password|newPassword|oldPassword)\"\\s*:\\s*\"([^\"]*)\"");
 
     /**
      * 免记录接口：前端定时轮询的心跳型接口，非人工操作，
@@ -145,12 +151,65 @@ public class OperLogAspect {
                         }
                     })
                     .collect(Collectors.joining(","));
-            // 密码不落日志
-            json = json.replaceAll("\"(password|newPassword|oldPassword)\":\"[^\"]*\"", "\"$1\":\"******\"");
-            return truncate(json);
+            return truncate(maskSensitiveFields(json));
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /**
+     * 敏感字段脱敏（等保三级：审计记录不得留存个人敏感信息明文）
+     * 覆盖：密码、身份证号、手机号、邮箱、银行卡号。
+     * 只对 JSON 字段值替换，避免雪花 ID 等长数字被误伤。
+     */
+    private String maskSensitiveFields(String json) {
+        if (json == null || json.isEmpty()) {
+            return json;
+        }
+        Matcher matcher = SENSITIVE_FIELD_PATTERN.matcher(json);
+        StringBuilder sb = new StringBuilder();
+        while (matcher.find()) {
+            String field = matcher.group(1);
+            String value = matcher.group(2);
+            String masked = maskValue(field, value);
+            matcher.appendReplacement(sb, Matcher.quoteReplacement("\"" + field + "\":\"" + masked + "\""));
+        }
+        matcher.appendTail(sb);
+        return sb.toString();
+    }
+
+    /** 按字段类型选择脱敏策略（身份证/手机号复用统一脱敏工具，避免重复实现） */
+    private String maskValue(String field, String value) {
+        if (value == null || value.isEmpty()) {
+            return value;
+        }
+        String lower = field.toLowerCase();
+        if (lower.contains("password")) {
+            return "******";
+        }
+        if (lower.contains("idcard")) {
+            return SensitiveMaskUtils.maskIdCard(value);
+        }
+        if (lower.contains("phone") || "mobile".equals(lower)) {
+            return SensitiveMaskUtils.maskPhone(value);
+        }
+        if (lower.contains("bankcard")) {
+            return maskKeep(value, 4, 4);
+        }
+        if (lower.contains("email")) {
+            return maskKeep(value, 2, 0);
+        }
+        return value;
+    }
+
+    /** 保留前 prefix 位与后 suffix 位，中间掩码（银行卡、邮箱等审计日志字段） */
+    private String maskKeep(String value, int prefix, int suffix) {
+        if (value.length() <= prefix + suffix) {
+            return "*".repeat(value.length());
+        }
+        return value.substring(0, prefix)
+                + "*".repeat(value.length() - prefix - suffix)
+                + value.substring(value.length() - suffix);
     }
 
     private String truncate(String s) {

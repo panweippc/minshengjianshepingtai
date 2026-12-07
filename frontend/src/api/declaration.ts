@@ -182,14 +182,6 @@ export interface DeclarationSubmitDTO {
   facilityDetailIds?: string[]
 }
 
-export interface DeclarationAuditDTO {
-  id: string
-  /** approve 通过 / reject 驳回 */
-  action: 'approve' | 'reject'
-  /** 驳回时必填，通过时可空 */
-  auditRemark?: string
-}
-
 export interface DeclarationDetailAuditDTO {
   detailId: string
   /** household 农户 / public_facility 公建设施 */
@@ -283,11 +275,6 @@ export function submitDeclaration(data: DeclarationSubmitDTO) {
   return post<Result<void>>('/api/declaration/submit', data)
 }
 
-/** 审核申报：approve 通过 / reject 驳回 */
-export function auditDeclaration(data: DeclarationAuditDTO) {
-  return post<Result<void>>('/api/declaration/audit', data)
-}
-
 /** 明细级审核：approve 通过 / reject 驳回（农户明细 / 公建设施明细通用） */
 export function auditDeclarationDetail(data: DeclarationDetailAuditDTO) {
   return post<Result<void>>('/api/declaration/audit-detail', data)
@@ -301,16 +288,6 @@ export function revertDeclarationDetail(data: DeclarationDetailRevertDTO) {
 /** 审核人下拉数据源（keyword 支持按姓名/账号模糊搜，最多 100 条） */
 export function getRecipients(keyword?: string) {
   return get<Result<RecipientOption[]>>('/api/declaration/recipients', { params: { keyword } })
-}
-
-/** 预生成下一个申报编号（新建弹窗打开时调用，只读展示） */
-export function nextBusinessCode() {
-  return get<Result<string>>('/api/declaration/next-business-code')
-}
-
-/** 校验申报编号是否唯一 */
-export function checkBusinessCode(businessCode: string) {
-  return get<Result<boolean>>('/api/declaration/check-business-code', { params: { businessCode } })
 }
 
 /** 编辑农户明细（改单户金额 + 明细级附件） */

@@ -9,10 +9,9 @@ import com.msjs.project.service.SysOperLogService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-import java.util.List;
-
 /**
  * 操作日志服务实现
+ * 审计记录只允许新增与查询，不提供删除能力（等保三级要求审计记录受保护）
  */
 @Service
 @RequiredArgsConstructor
@@ -34,15 +33,5 @@ public class SysOperLogServiceImpl implements SysOperLogService {
     @Override
     public void save(SysOperLog log) {
         operLogMapper.insert(log);
-    }
-
-    @Override
-    public void deleteBatch(List<Long> ids) {
-        operLogMapper.deleteBatchIds(ids);
-    }
-
-    @Override
-    public void clear() {
-        operLogMapper.delete(null);
     }
 }
