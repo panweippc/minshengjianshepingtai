@@ -14,7 +14,7 @@
         </div>
         <div class="filter-right">
           <el-button type="primary" icon="Search" @click="handleQuery">查询</el-button>
-          <el-button icon="Refresh" @click="resetQuery">重置</el-button>
+          <el-button icon="Refresh" @click="resetQuery">刷新</el-button>
           <el-button icon="Download" :loading="exporting" @click="handleExport">导出Excel</el-button>
         </div>
       </div>

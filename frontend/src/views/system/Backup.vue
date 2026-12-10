@@ -18,7 +18,7 @@
         </div>
         <div class="toolbar-right">
           <el-button type="primary" plain icon="Search" @click="handleQuery">查询</el-button>
-          <el-button plain icon="RefreshLeft" @click="resetQuery">重置</el-button>
+          <el-button plain icon="Refresh" @click="resetQuery">刷新</el-button>
           <el-button v-if="store.hasPerm('system:backup:add')" type="primary" icon="Download" @click="openBackupDialog">备份</el-button>
           <el-button v-if="store.hasPerm('system:backup:plan')" type="warning" icon="Calendar" @click="openPlanDialog">备份计划</el-button>
           <el-button v-if="store.hasPerm('system:backup:restore')" type="danger" icon="RefreshRight" @click="openRestoreDialog">恢复</el-button>

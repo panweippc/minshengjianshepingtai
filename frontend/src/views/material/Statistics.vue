@@ -38,7 +38,7 @@
         </el-form-item>
         <el-form-item>
           <el-button type="primary" icon="Search" @click="handleQuery">查询</el-button>
-          <el-button icon="Refresh" @click="resetQuery">重置</el-button>
+          <el-button icon="Refresh" @click="resetQuery">刷新</el-button>
         </el-form-item>
       </el-form>
     </el-card>
@@ -170,7 +170,7 @@
           </el-form-item>
           <el-form-item>
             <el-button type="primary" icon="Search" @click="handleDetailQuery">查询</el-button>
-            <el-button icon="Refresh" @click="resetDetailQuery">重置</el-button>
+            <el-button icon="Refresh" @click="resetDetailQuery">刷新</el-button>
           </el-form-item>
         </el-form>
       </el-card>
